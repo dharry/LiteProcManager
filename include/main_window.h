@@ -204,6 +204,8 @@ class MainWindow {
   std::vector<std::shared_ptr<ProcessItem>> all_processes_;
   std::vector<std::shared_ptr<ProcessItem>> display_processes_;
   std::vector<std::shared_ptr<ProcessItem>> filtered_processes_;
+  // Keep TreeView item data alive until the corresponding nodes are deleted.
+  std::vector<std::shared_ptr<ProcessItem>> tree_view_processes_;
   std::vector<ProcessColumnId> visible_process_columns_;
   std::optional<ProcessListViewState> saved_list_view_state_;
   std::optional<ProcessTreeViewState> saved_tree_view_state_;
@@ -225,8 +227,8 @@ class MainWindow {
   bool service_refresh_requested_{false};
   bool service_refresh_stopping_{false};
   std::atomic_bool service_refresh_cancellation_{false};
-  uint64_t service_refresh_requested_generation_{0};
-  uint64_t service_refresh_applied_generation_{0};
+  // Guarded by service_refresh_mutex_. One wake-up covers the latest result.
+  std::optional<std::vector<std::shared_ptr<ServiceItem>>> pending_services_;
 
   HBRUSH search_active_brush_{nullptr};
   HFONT list_font_{nullptr};
