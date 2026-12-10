@@ -171,6 +171,7 @@ class MainWindow {
   static LRESULT CALLBACK WindowPickerProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
                                            UINT_PTR subclass_id, DWORD_PTR ref_data);
   void GoToProcessRelatedServices();
+  void SelectRelatedServices(DWORD pid);
   void StartPerformanceWorker();
   void StopPerformanceWorker();
   void PerformanceWorker(HWND target);
@@ -253,6 +254,8 @@ class MainWindow {
   bool sort_ascending_{true};
 
   std::vector<std::shared_ptr<ServiceItem>> all_services_;
+  bool service_snapshot_loaded_{false};
+  std::optional<DWORD> pending_related_service_pid_;
   std::vector<std::shared_ptr<ServiceItem>> filtered_services_;
   int service_sort_column_{0};
   bool service_sort_ascending_{true};
@@ -262,8 +265,11 @@ class MainWindow {
   bool service_refresh_requested_{false};
   bool service_refresh_stopping_{false};
   std::atomic_bool service_refresh_cancellation_{false};
-  // Guarded by service_refresh_mutex_. One wake-up covers the latest result.
-  std::optional<std::vector<std::shared_ptr<ServiceItem>>> pending_services_;
+  struct ServiceRefreshResult {
+    std::optional<ServiceManagerService::Snapshot> snapshot;
+  };
+  // Guarded by service_refresh_mutex_. One wake-up covers the pending result.
+  std::optional<ServiceRefreshResult> pending_services_;
   std::optional<std::wstring> service_restart_request_;
   std::optional<ServiceRestartResult> service_restart_result_;
   // UI-thread state, retained until the completion result is processed.

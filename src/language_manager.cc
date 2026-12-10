@@ -332,6 +332,7 @@ UINT StringIdToResourceId(StringId id) {
     case StringId::kMenuProcessGoToService: return IDS_MENU_PROCESS_GO_TO_SERVICE;
     case StringId::kStatusServiceCounts: return IDS_STATUS_SERVICE_COUNTS;
     case StringId::kMsgNoRelatedServices: return IDS_MSG_NO_RELATED_SERVICES;
+    case StringId::kMsgServiceEnumerationFailed: return IDS_MSG_SERVICE_ENUM_FAILED;
     case StringId::kMsgServiceStartFailed: return IDS_MSG_SERVICE_START_FAILED;
     case StringId::kMsgServiceStopFailed: return IDS_MSG_SERVICE_STOP_FAILED;
     case StringId::kMsgServiceRestartFailed: return IDS_MSG_SERVICE_RESTART_FAILED;

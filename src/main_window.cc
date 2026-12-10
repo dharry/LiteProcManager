@@ -3007,6 +3007,7 @@ void MainWindow::OnTabChanged() {
   } else {
     current_tab_ = MainTab::kProcesses;
   }
+  if (current_tab_ != MainTab::kServices) pending_related_service_pid_.reset();
   {
     std::lock_guard<std::mutex> lock(performance_mutex_);
     performance_view_visible_ = current_tab_ == MainTab::kPerformance;
@@ -3024,7 +3025,7 @@ void MainWindow::OnTabChanged() {
   } else if (current_tab_ == MainTab::kPerformance) {
     UpdatePerformanceView();
   } else {
-    if (all_services_.empty()) {
+    if (!service_snapshot_loaded_) {
       RefreshServicesData();
     } else {
       ApplyServiceFilterAndDisplay();
@@ -3249,10 +3250,10 @@ void MainWindow::ServiceRefreshWorker() {
         &service_refresh_cancellation_);
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
     if (service_refresh_stopping_) return;
-    if (!services) continue;
+    if (!services && pending_services_ && pending_services_->snapshot) continue;
 
     const bool wake_up_pending = pending_services_.has_value();
-    pending_services_ = std::move(*services);
+    pending_services_ = ServiceRefreshResult{std::move(services)};
     if (!wake_up_pending &&
         !PostMessageW(hwnd_, WM_APP_SERVICE_SNAPSHOT_READY, 0, 0)) {
       pending_services_.reset();
@@ -3631,14 +3632,17 @@ void MainWindow::GoToProcessRelatedServices() {
   auto proc = GetSelectedProcess();
   if (!proc) return;
 
-  current_tab_ = MainTab::kServices;
   TabCtrl_SetCurSel(tab_control_, static_cast<int>(MainTab::kServices));
+  if (!service_snapshot_loaded_) pending_related_service_pid_ = proc->process_id;
   OnTabChanged();
+  if (service_snapshot_loaded_) SelectRelatedServices(proc->process_id);
+}
 
+void MainWindow::SelectRelatedServices(DWORD pid) {
   int count = ListView_GetItemCount(service_list_view_);
   int found_idx = -1;
   for (int i = 0; i < static_cast<int>(filtered_services_.size()) && i < count; ++i) {
-    if (filtered_services_[i]->pid == proc->process_id) {
+    if (pid != 0 && filtered_services_[i]->pid == pid) {
       if (found_idx == -1) found_idx = i;
       ListView_SetItemState(service_list_view_, i, LVIS_SELECTED, LVIS_SELECTED);
     } else {
@@ -3795,17 +3799,28 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
     }
 
     case WM_APP_SERVICE_SNAPSHOT_READY: {
-      std::vector<std::shared_ptr<ServiceItem>> services;
+      ServiceRefreshResult result;
       {
         std::lock_guard<std::mutex> lock(service_refresh_mutex_);
         if (!pending_services_) return 0;
-        services = std::move(*pending_services_);
+        result = std::move(*pending_services_);
         pending_services_.reset();
       }
-      all_services_ = std::move(services);
+      const auto related_pid = pending_related_service_pid_;
+      pending_related_service_pid_.reset();
+      if (!result.snapshot) {
+        if (related_pid && current_tab_ == MainTab::kServices) {
+          MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgServiceEnumerationFailed),
+                      LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
+        }
+        return 0;
+      }
+      service_snapshot_loaded_ = true;
+      all_services_ = std::move(*result.snapshot);
       if (current_tab_ == MainTab::kServices) {
         ApplyServiceFilterAndDisplay();
         UpdateStatusLabels();
+        if (related_pid) SelectRelatedServices(*related_pid);
       }
       return 0;
     }

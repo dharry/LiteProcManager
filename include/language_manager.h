@@ -259,6 +259,7 @@ enum class StringId {
   kMenuProcessGoToService,
   kStatusServiceCounts,
   kMsgNoRelatedServices,
+  kMsgServiceEnumerationFailed,
   kMsgServiceStartFailed,
   kMsgServiceStopFailed,
   kMsgServiceRestartFailed,
