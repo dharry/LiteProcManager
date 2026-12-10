@@ -19,7 +19,8 @@ bool g_active_is_japanese = true;
 LANGID g_active_langid = MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT);
 
 std::mutex g_cache_mutex;
-std::unordered_map<UINT, std::wstring> g_string_cache;
+// Keep each language's strings alive for callers holding a returned pointer.
+std::unordered_map<LANGID, std::unordered_map<UINT, std::wstring>> g_string_caches;
 
 HMODULE GetResourceModule() {
   HMODULE hModule = nullptr;
@@ -454,14 +455,15 @@ void LanguageManager::SetLanguage(AppLanguage lang) {
   std::lock_guard<std::mutex> lock(g_cache_mutex);
   g_configured_lang = lang;
   UpdateActiveLanguage();
-  g_string_cache.clear();
 }
 
 AppLanguage LanguageManager::GetConfiguredLanguage() {
+  std::lock_guard<std::mutex> lock(g_cache_mutex);
   return g_configured_lang;
 }
 
 bool LanguageManager::IsJapanese() {
+  std::lock_guard<std::mutex> lock(g_cache_mutex);
   return g_active_is_japanese;
 }
 
@@ -492,8 +494,9 @@ const wchar_t* LanguageManager::GetString(StringId id) {
   if (resId == 0) return L"";
 
   std::lock_guard<std::mutex> lock(g_cache_mutex);
-  auto it = g_string_cache.find(resId);
-  if (it != g_string_cache.end()) {
+  auto& cache = g_string_caches[g_active_langid];
+  auto it = cache.find(resId);
+  if (it != cache.end()) {
     return it->second.c_str();
   }
 
@@ -505,7 +508,7 @@ const wchar_t* LanguageManager::GetString(StringId id) {
     if (len > 0) str = buf;
   }
 
-  auto inserted = g_string_cache.emplace(resId, std::move(str));
+  auto inserted = cache.emplace(resId, std::move(str));
   return inserted.first->second.c_str();
 }
 
@@ -514,8 +517,9 @@ std::wstring LanguageManager::GetColumnHeaderText(ProcessColumnId id) {
   if (resId == 0) return L"";
 
   std::lock_guard<std::mutex> lock(g_cache_mutex);
-  auto it = g_string_cache.find(resId);
-  if (it != g_string_cache.end()) {
+  auto& cache = g_string_caches[g_active_langid];
+  auto it = cache.find(resId);
+  if (it != cache.end()) {
     return it->second;
   }
 
@@ -527,7 +531,7 @@ std::wstring LanguageManager::GetColumnHeaderText(ProcessColumnId id) {
     if (len > 0) str = buf;
   }
 
-  g_string_cache.emplace(resId, str);
+  cache.emplace(resId, str);
   return str;
 }
 

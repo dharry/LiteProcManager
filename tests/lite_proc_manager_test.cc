@@ -1163,6 +1163,28 @@ TEST_CLASS(LanguageManagerTests) {
             StringId::kDefaultMonitorRuleName)));
   }
 
+  TEST_METHOD(LanguageManager_StringsRemainValidAcrossLanguageChanges) {
+    const auto previous_language = LanguageManager::GetConfiguredLanguage();
+    LanguageManager::SetLanguage(AppLanguage::kJapanese);
+    constexpr auto id = StringId::kDefaultMonitorRuleName;
+    const wchar_t* japanese = LanguageManager::GetString(id);
+    const std::wstring expected_japanese(japanese);
+    LanguageManager::SetLanguage(AppLanguage::kEnglish);
+    const wchar_t* english = LanguageManager::GetString(id);
+    const std::wstring expected_english(english);
+    LanguageManager::SetLanguage(AppLanguage::kJapanese);
+    const bool same_japanese = japanese == LanguageManager::GetString(id);
+    LanguageManager::SetLanguage(AppLanguage::kEnglish);
+    const bool same_english = english == LanguageManager::GetString(id);
+    LanguageManager::SetLanguage(previous_language);
+
+    Assert::IsTrue(same_japanese);
+    Assert::IsTrue(same_english);
+    Assert::IsTrue(expected_japanese != expected_english);
+    Assert::AreEqual(expected_japanese, std::wstring(japanese));
+    Assert::AreEqual(expected_english, std::wstring(english));
+  }
+
   TEST_METHOD(LanguageManager_AutoDetect) {
     LanguageManager::SetLanguage(AppLanguage::kAuto);
     Assert::AreEqual(static_cast<int>(AppLanguage::kAuto), static_cast<int>(LanguageManager::GetConfiguredLanguage()));

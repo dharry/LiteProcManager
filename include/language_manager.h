@@ -329,6 +329,7 @@ class LanguageManager {
   static AppLanguage GetConfiguredLanguage();
   static bool IsJapanese();
 
+  // Returned strings remain valid across language changes.
   static const wchar_t* GetString(StringId id);
   static std::wstring GetColumnHeaderText(ProcessColumnId id);
 
