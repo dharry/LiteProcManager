@@ -176,6 +176,7 @@
 #define IDT_REFRESH_TIMER               501
 #define IDT_SEARCH_DEBOUNCE_TIMER       502
 #define IDT_FILTER_SAVE_TIMER           503
+#define IDT_SERVICE_RESTART_TIMER       505
 #define WM_APP_TRAYMSG                  (WM_APP + 1)
 #define WM_APP_SERVICE_SNAPSHOT_READY   (WM_APP + 2)
 #define WM_APP_PERFORMANCE_SNAPSHOT_READY (WM_APP + 3)

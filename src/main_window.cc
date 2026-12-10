@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cwctype>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -46,6 +47,7 @@ namespace lite_proc_manager {
 namespace {
 constexpr UINT kSearchDebounceMilliseconds = 150;
 constexpr UINT kFilterSaveDebounceMilliseconds = 500;
+constexpr UINT kServiceRestartResultPollMilliseconds = 100;
 std::atomic_uint32_t g_export_temporary_file_sequence{0};
 
 enum class ExportSaveResult {
@@ -1643,10 +1645,11 @@ std::optional<MainWindow::ProcessIdentity> MainWindow::GetProcessIdentity(
   return ProcessIdentity{process.process_id, creation_time.QuadPart};
 }
 
-bool MainWindow::IsSameProcessIdentity(const ProcessIdentity& lhs,
-                                       const ProcessIdentity& rhs) {
-  return lhs.process_id == rhs.process_id &&
-         lhs.creation_time == rhs.creation_time;
+size_t MainWindow::ProcessIdentityHash::operator()(
+    const ProcessIdentity& identity) const noexcept {
+  const size_t time_hash = std::hash<uint64_t>{}(identity.creation_time);
+  const size_t pid_hash = std::hash<uint32_t>{}(identity.process_id);
+  return time_hash ^ (pid_hash + 0x9e3779b9u + (time_hash << 6) + (time_hash >> 2));
 }
 
 MainWindow::ProcessListViewState MainWindow::CaptureListViewState() const {
@@ -1742,15 +1745,18 @@ void MainWindow::UpdateListView(const ProcessListViewState* preserved_state) {
                           LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
   ListView_SetItemState(listview_hwnd_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
 
-  auto find_index = [this](const ProcessIdentity& identity) {
+  std::unordered_map<ProcessIdentity, int, ProcessIdentityHash> row_index;
+  if (!state.selected_items.empty() || state.focused_item || state.top_item) {
+    row_index.reserve(filtered_processes_.size());
     for (size_t i = 0; i < filtered_processes_.size(); ++i) {
-      auto candidate = GetProcessIdentity(*filtered_processes_[i]);
-      if (candidate.has_value() &&
-          IsSameProcessIdentity(candidate.value(), identity)) {
-        return static_cast<int>(i);
+      if (auto identity = GetProcessIdentity(*filtered_processes_[i])) {
+        row_index.emplace(*identity, static_cast<int>(i));
       }
     }
-    return -1;
+  }
+  auto find_index = [&row_index](const ProcessIdentity& identity) {
+    auto entry = row_index.find(identity);
+    return entry == row_index.end() ? -1 : entry->second;
   };
 
   for (const auto& identity : state.selected_items) {
@@ -1791,20 +1797,17 @@ void MainWindow::UpdateTreeView(const ProcessTreeViewState* preserved_state) {
     return;
   }
 
-  std::vector<TreeNodeHandle> node_handles;
   tree_view_processes_ = filtered_processes_;
+  TreeNodeIndex node_index;
+  node_index.reserve(tree_view_processes_.size());
   auto root_items = ProcessSnapshotService::BuildProcessTree(tree_view_processes_);
   for (const auto& root : root_items) {
-    AddTreeNode(TVI_ROOT, root, &node_handles);
+    AddTreeNode(TVI_ROOT, root, node_index);
   }
 
-  auto find_item = [&node_handles](const ProcessIdentity& identity) {
-    for (const auto& node : node_handles) {
-      if (IsSameProcessIdentity(node.identity, identity)) {
-        return node.item;
-      }
-    }
-    return static_cast<HTREEITEM>(nullptr);
+  auto find_item = [&node_index](const ProcessIdentity& identity) {
+    auto entry = node_index.find(identity);
+    return entry == node_index.end() ? nullptr : entry->second;
   };
 
   if (preserved_state == nullptr || !preserved_state->had_items) {
@@ -1853,7 +1856,7 @@ void MainWindow::UpdateTreeView(const ProcessTreeViewState* preserved_state) {
 
 void MainWindow::AddTreeNode(HTREEITEM parent_node,
                              const std::shared_ptr<ProcessItem>& process,
-                             std::vector<TreeNodeHandle>* node_handles) {
+                             TreeNodeIndex& node_index) {
   std::wstring mem_label = LanguageManager::GetColumnHeaderText(ProcessColumnId::kWorkingSet);
   wchar_t text[512];
   swprintf_s(text, L"%s (PID: %u) - CPU: %s, %s: %s",
@@ -1876,11 +1879,11 @@ void MainWindow::AddTreeNode(HTREEITEM parent_node,
 
   auto identity = GetProcessIdentity(*process);
   if (item != nullptr && identity.has_value()) {
-    node_handles->push_back(TreeNodeHandle{identity.value(), item});
+    node_index.emplace(*identity, item);
   }
 
   for (const auto& child : process->children) {
-    AddTreeNode(item, child, node_handles);
+    AddTreeNode(item, child, node_index);
   }
 }
 
@@ -3125,6 +3128,8 @@ void MainWindow::StopServiceRefreshWorker() {
     service_refresh_stopping_ = true;
     service_refresh_cancellation_.store(true, std::memory_order_relaxed);
     pending_services_.reset();
+    service_restart_request_.reset();
+    service_restart_result_.reset();
   }
   service_refresh_cv_.notify_one();
 
@@ -3135,14 +3140,31 @@ void MainWindow::StopServiceRefreshWorker() {
 
 void MainWindow::ServiceRefreshWorker() {
   while (true) {
+    std::optional<std::wstring> restart_service;
     {
       std::unique_lock<std::mutex> lock(service_refresh_mutex_);
       service_refresh_cv_.wait(lock, [this] {
-        return service_refresh_stopping_ || service_refresh_requested_;
+        return service_refresh_stopping_ || service_refresh_requested_ ||
+               service_restart_request_.has_value();
       });
       if (service_refresh_stopping_) return;
 
-      service_refresh_requested_ = false;
+      if (service_restart_request_) {
+        restart_service = std::move(service_restart_request_);
+        service_restart_request_.reset();
+      } else {
+        service_refresh_requested_ = false;
+      }
+    }
+
+    if (restart_service) {
+      ServiceRestartResult result;
+      result.succeeded = service_manager_service_.RestartServiceByName(
+          *restart_service, &result.error);
+      std::lock_guard<std::mutex> lock(service_refresh_mutex_);
+      if (service_refresh_stopping_) return;
+      service_restart_result_ = std::move(result);
+      continue;
     }
 
     auto services = service_manager_service_.GetServicesSnapshot(
@@ -3261,7 +3283,7 @@ std::shared_ptr<ServiceItem> MainWindow::GetSelectedService() {
 
 void MainWindow::StartSelectedService() {
   auto svc = GetSelectedService();
-  if (!svc) return;
+  if (!svc || IsServiceRestarting(svc->service_name)) return;
 
   std::wstring err;
   if (!service_manager_service_.StartServiceByName(svc->service_name, &err)) {
@@ -3280,7 +3302,7 @@ void MainWindow::StartSelectedService() {
 
 void MainWindow::StopSelectedService() {
   auto svc = GetSelectedService();
-  if (!svc) return;
+  if (!svc || IsServiceRestarting(svc->service_name)) return;
 
   std::wstring err;
   if (!service_manager_service_.StopServiceByName(svc->service_name, &err)) {
@@ -3299,26 +3321,58 @@ void MainWindow::StopSelectedService() {
 
 void MainWindow::RestartSelectedService() {
   auto svc = GetSelectedService();
-  if (!svc) return;
+  if (!svc || !restarting_service_name_.empty()) return;
 
-  std::wstring err;
-  if (!service_manager_service_.RestartServiceByName(svc->service_name, &err)) {
-    std::wstring msg =
-        LanguageManager::GetString(StringId::kMsgServiceRestartFailed) +
-        std::wstring(L"\n") + err;
-    if (!is_elevated_) {
-      msg += L"\n\n";
-      msg += LanguageManager::GetString(StringId::kMsgAdministratorRequired);
-    }
-    MessageBoxW(hwnd_, msg.c_str(), LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
-  } else {
-    RefreshServicesData();
+  // Poll the worker result only while a restart is pending.
+  if (!SetTimer(hwnd_, IDT_SERVICE_RESTART_TIMER,
+                kServiceRestartResultPollMilliseconds, nullptr)) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgServiceRestartFailed),
+                LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
+    return;
   }
+
+  restarting_service_name_ = svc->service_name;
+  {
+    std::lock_guard<std::mutex> lock(service_refresh_mutex_);
+    service_restart_request_ = restarting_service_name_;
+  }
+  service_refresh_cv_.notify_one();
+}
+
+void MainWindow::CompleteServiceRestart() {
+  ServiceRestartResult result;
+  {
+    std::lock_guard<std::mutex> lock(service_refresh_mutex_);
+    if (!service_restart_result_) return;
+    result = std::move(*service_restart_result_);
+    service_restart_result_.reset();
+  }
+  KillTimer(hwnd_, IDT_SERVICE_RESTART_TIMER);
+  restarting_service_name_.clear();
+
+  if (result.succeeded) {
+    RefreshServicesData();
+    return;
+  }
+
+  std::wstring msg = LanguageManager::GetString(StringId::kMsgServiceRestartFailed) +
+                     std::wstring(L"\n") + result.error;
+  if (!is_elevated_) {
+    msg += L"\n\n";
+    msg += LanguageManager::GetString(StringId::kMsgAdministratorRequired);
+  }
+  MessageBoxW(hwnd_, msg.c_str(), LanguageManager::GetString(StringId::kTitleError),
+              MB_OK | MB_ICONERROR);
+}
+
+bool MainWindow::IsServiceRestarting(const std::wstring& service_name) const {
+  return !restarting_service_name_.empty() &&
+         _wcsicmp(restarting_service_name_.c_str(), service_name.c_str()) == 0;
 }
 
 void MainWindow::ChangeSelectedServiceStartupType(DWORD start_type) {
   auto svc = GetSelectedService();
-  if (!svc) return;
+  if (!svc || IsServiceRestarting(svc->service_name)) return;
 
   std::wstring err;
   if (!service_manager_service_.ChangeStartupType(svc->service_name, start_type, &err)) {
@@ -3348,9 +3402,11 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   bool is_running = (svc->state == SERVICE_RUNNING);
   bool is_stopped = (svc->state == SERVICE_STOPPED);
 
-  UINT start_flags = is_stopped ? MF_STRING : (MF_STRING | MF_GRAYED);
-  UINT stop_flags = is_running ? MF_STRING : (MF_STRING | MF_GRAYED);
-  UINT restart_flags = is_running ? MF_STRING : (MF_STRING | MF_GRAYED);
+  const bool is_restarting = IsServiceRestarting(svc->service_name);
+  UINT start_flags = is_stopped && !is_restarting ? MF_STRING : (MF_STRING | MF_GRAYED);
+  UINT stop_flags = is_running && !is_restarting ? MF_STRING : (MF_STRING | MF_GRAYED);
+  UINT restart_flags = is_running && restarting_service_name_.empty()
+                           ? MF_STRING : (MF_STRING | MF_GRAYED);
 
   AppendMenuW(service_context_menu_, start_flags, IDM_SERVICE_START, LanguageManager::GetString(StringId::kMenuServiceStart));
   AppendMenuW(service_context_menu_, stop_flags, IDM_SERVICE_STOP, LanguageManager::GetString(StringId::kMenuServiceStop));
@@ -3364,7 +3420,8 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   AppendMenuW(startup_sub, auto_check, IDM_SERVICE_STARTUP_AUTO, LanguageManager::GetString(StringId::kServiceStartTypeAuto));
   AppendMenuW(startup_sub, manual_check, IDM_SERVICE_STARTUP_MANUAL, LanguageManager::GetString(StringId::kServiceStartTypeManual));
   AppendMenuW(startup_sub, disabled_check, IDM_SERVICE_STARTUP_DISABLED, LanguageManager::GetString(StringId::kServiceStartTypeDisabled));
-  AppendMenuW(service_context_menu_, MF_POPUP, reinterpret_cast<UINT_PTR>(startup_sub), LanguageManager::GetString(StringId::kMenuServiceStartup));
+  const UINT startup_flags = is_restarting ? (MF_POPUP | MF_GRAYED) : MF_POPUP;
+  AppendMenuW(service_context_menu_, startup_flags, reinterpret_cast<UINT_PTR>(startup_sub), LanguageManager::GetString(StringId::kMenuServiceStartup));
 
   AppendMenuW(service_context_menu_, MF_SEPARATOR, 0, nullptr);
   UINT goto_flags = (svc->pid > 0) ? MF_STRING : (MF_STRING | MF_GRAYED);
@@ -3630,6 +3687,8 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         }
       } else if (wparam == IDT_FILTER_SAVE_TIMER) {
         FlushPendingFilterSettingsSave();
+      } else if (wparam == IDT_SERVICE_RESTART_TIMER) {
+        CompleteServiceRestart();
       }
       return 0;
     }
@@ -4152,6 +4211,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       KillTimer(hwnd_, IDT_REFRESH_TIMER);
       KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
       KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
+      KillTimer(hwnd_, IDT_SERVICE_RESTART_TIMER);
       performance_view_.Destroy();
       PostQuitMessage(0);
       return 0;
