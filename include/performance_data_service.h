@@ -19,6 +19,12 @@ class PerformanceDataService {
   const PerformanceSnapshot& Sample();
   const PerformanceSnapshot& GetSnapshot() const { return snapshot_; }
 
+  // Slots are one second apart, from 60 seconds ago through the newest sample.
+  // A slot with no corresponding measurement contains NaN.
+  static std::array<double, 61> BuildCpuGraphSeries(
+      const RingBuffer<double, 60>& values,
+      const RingBuffer<std::chrono::steady_clock::time_point, 60>& times);
+
   static void UpdateCoreHistories(
       const std::vector<double>& per_core_usage,
       std::vector<RingBuffer<double, 60>>* core_histories);

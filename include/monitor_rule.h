@@ -4,6 +4,7 @@
 #define LITE_PROC_MANAGER_MONITOR_RULE_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,7 @@ class MonitorRule {
   int cooldown_seconds{30};
   bool notify_if_not_found{false};
 
+  void SetFirstCondition(const MonitorCondition& condition);
   bool MatchesProcess(const ProcessItem& item) const;
   bool Evaluate(const ProcessItem& item, std::wstring* out_reasons) const;
 
@@ -84,6 +86,8 @@ class MonitorRule {
   static std::wstring EventLevelToString(EventLevel level);
   static bool IsNumericColumn(ProcessColumnId id);
   static bool IsBytesColumn(ProcessColumnId id);
+  static std::optional<double> ParseNumericThreshold(
+      const std::wstring& text, ProcessColumnId column_id);
   static const std::vector<ProcessColumnId>& GetNumericRuleColumnIds();
 };
 

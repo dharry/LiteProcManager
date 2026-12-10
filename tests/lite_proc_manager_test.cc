@@ -645,6 +645,39 @@ TEST_CLASS(SettingsAndMonitorTests) {
     Assert::IsTrue(display_only.has_value() && !display_only->query_gdi_objects);
   }
 
+  TEST_METHOD(MonitorRule_ShouldKeepOtherConditionsAndLogicWhenEditingFirst) {
+    MonitorRule rule;
+    rule.logical_op = LogicalOperator::kOr;
+    MonitorCondition first;
+    MonitorCondition second;
+    second.column_id = ProcessColumnId::kWorkingSet;
+    second.numeric_value = 1024;
+    rule.conditions = {first, second};
+
+    first.numeric_value = 50;
+    rule.SetFirstCondition(first);
+
+    Assert::IsTrue(rule.logical_op == LogicalOperator::kOr);
+    Assert::AreEqual(static_cast<size_t>(2), rule.conditions.size());
+    Assert::AreEqual(50.0, rule.conditions.front().numeric_value);
+    Assert::IsTrue(rule.conditions.back().column_id == ProcessColumnId::kWorkingSet);
+    Assert::AreEqual(1024.0, rule.conditions.back().numeric_value);
+  }
+
+  TEST_METHOD(MonitorRule_ShouldRequireCompleteFiniteThresholdInput) {
+    const auto cpu = ProcessColumnId::kCpu;
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(L"", cpu).has_value());
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(L"   ", cpu).has_value());
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(L"25xyz", cpu).has_value());
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(L"nan", cpu).has_value());
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(L"1e999", cpu).has_value());
+    Assert::IsFalse(MonitorRule::ParseNumericThreshold(
+        L"1e307", ProcessColumnId::kWorkingSet).has_value());
+    Assert::AreEqual(0.0, MonitorRule::ParseNumericThreshold(L" 0 ", cpu).value());
+    Assert::AreEqual(-1536.0, MonitorRule::ParseNumericThreshold(
+        L"-1.5", ProcessColumnId::kWorkingSetDelta).value());
+  }
+
   TEST_METHOD(MonitorService_MonitoringAndCooldown) {
     MonitorService service;
 

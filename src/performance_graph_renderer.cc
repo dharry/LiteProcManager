@@ -210,18 +210,18 @@ std::vector<POINT> BuildSeriesPoints(const double* values, size_t offset,
   return points;
 }
 
-void DrawFilledSeries(HDC hdc, const std::vector<POINT>& points,
+void DrawFilledSeries(HDC hdc, const POINT* points, size_t count,
                       const RECT& inner_rect, const GraphStyle& style,
                       int line_width) {
-  if (points.size() < 2) {
+  if (count < 2) {
     return;
   }
 
   std::vector<POINT> polygon_points;
-  polygon_points.reserve(points.size() + 2);
-  polygon_points.insert(polygon_points.end(), points.begin(), points.end());
-  polygon_points.push_back(POINT{points.back().x, inner_rect.bottom});
-  polygon_points.push_back(POINT{points.front().x, inner_rect.bottom});
+  polygon_points.reserve(count + 2);
+  polygon_points.insert(polygon_points.end(), points, points + count);
+  polygon_points.push_back(POINT{points[count - 1].x, inner_rect.bottom});
+  polygon_points.push_back(POINT{points[0].x, inner_rect.bottom});
 
   {
     ScopedBrush fill_brush(CreateSolidBrush(style.primary_fill));
@@ -236,7 +236,7 @@ void DrawFilledSeries(HDC hdc, const std::vector<POINT>& points,
   ScopedPen line_pen(CreatePen(PS_SOLID, line_width, style.primary_line));
   if (line_pen.Get()) {
     ScopedSelectObject select_pen(hdc, line_pen.Get());
-    Polyline(hdc, points.data(), static_cast<int>(points.size()));
+    Polyline(hdc, points, static_cast<int>(count));
   }
 }
 
@@ -340,7 +340,20 @@ void PerformanceGraphRenderer::DrawTimeSeriesGraph(
 
     const std::vector<POINT> primary_points = BuildSeriesPoints(
         primary_values, offset, draw_count, capacity, max_value, inner_rect);
-    DrawFilledSeries(hdc, primary_points, inner_rect, style, 2);
+    // A missing primary sample creates a gap in the time series.
+    size_t run_start = 0;
+    for (size_t i = 0; i <= draw_count; ++i) {
+      if (i < draw_count && std::isfinite(primary_values[offset + i])) continue;
+      const size_t run_count = i - run_start;
+      if (run_count == 1) {
+        const POINT& point = primary_points[run_start];
+        SetPixelV(hdc, point.x, point.y, style.primary_line);
+      } else if (run_count > 1) {
+        DrawFilledSeries(hdc, primary_points.data() + run_start, run_count,
+                         inner_rect, style, 2);
+      }
+      run_start = i + 1;
+    }
 
     if (secondary_values != nullptr) {
       const std::vector<POINT> secondary_points =
@@ -381,7 +394,7 @@ void PerformanceGraphRenderer::DrawMiniSparkline(HDC hdc, const RECT& rect,
 
     const std::vector<POINT> points = BuildSeriesPoints(
         values, offset, draw_count, capacity, max_value, inner_rect);
-    DrawFilledSeries(hdc, points, inner_rect, style, 1);
+    DrawFilledSeries(hdc, points.data(), points.size(), inner_rect, style, 1);
   }
 
   DrawBorder(hdc, rect, style.border);

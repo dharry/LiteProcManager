@@ -3,6 +3,7 @@
 #include "performance_data_service.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace lite_proc_manager {
 
@@ -12,7 +13,9 @@ const PerformanceSnapshot& PerformanceDataService::Sample() {
     static_initialized_ = true;
   }
 
+  const auto cpu_sample_time = std::chrono::steady_clock::now();
   snapshot_.cpu = cpu_collector_.Sample();
+  snapshot_.cpu_sample_times.Push(cpu_sample_time);
   snapshot_.memory = memory_collector_.Sample();
   snapshot_.network_adapters = network_collector_.Sample();
 
@@ -24,6 +27,22 @@ const PerformanceSnapshot& PerformanceDataService::Sample() {
                          &snapshot_.network_histories);
 
   return snapshot_;
+}
+
+std::array<double, 61> PerformanceDataService::BuildCpuGraphSeries(
+    const RingBuffer<double, 60>& values,
+    const RingBuffer<std::chrono::steady_clock::time_point, 60>& times) {
+  std::array<double, 61> graph;
+  graph.fill(std::numeric_limits<double>::quiet_NaN());
+  const size_t count = std::min(values.Size(), times.Size());
+  const auto newest = times.Latest();
+  for (size_t i = 0; i < count; ++i) {
+    const auto age = newest - times.At(times.Size() - count + i);
+    if (age > std::chrono::seconds(60)) continue;
+    const size_t seconds = static_cast<size_t>(std::chrono::round<std::chrono::seconds>(age).count());
+    graph[graph.size() - 1 - seconds] = values.At(values.Size() - count + i);
+  }
+  return graph;
 }
 
 void PerformanceDataService::UpdateCoreHistories(

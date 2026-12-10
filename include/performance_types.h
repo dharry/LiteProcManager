@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -142,6 +143,7 @@ struct PerformanceSnapshot {
   MemorySample memory;
   std::vector<NetworkAdapterSample> network_adapters;
   RingBuffer<double, 60> cpu_overall_history;
+  RingBuffer<std::chrono::steady_clock::time_point, 60> cpu_sample_times;
   std::vector<RingBuffer<double, 60>> cpu_core_histories;
   RingBuffer<double, 60> memory_usage_history;
   std::vector<NetworkAdapterHistory> network_histories;

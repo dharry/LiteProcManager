@@ -147,6 +147,8 @@ enum class StringId {
   kOpContains,
   kItemDefault,
   kMsgRuleNameEmpty,
+  kMsgInvalidRuleThreshold,
+  kLabelFirstRuleCondition,
   kMsgPatternEmpty,
   kMsgSelectRuleToEdit,
   kMsgSelectRuleToDelete,

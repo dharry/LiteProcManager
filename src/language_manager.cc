@@ -223,6 +223,8 @@ UINT StringIdToResourceId(StringId id) {
     case StringId::kOpContains: return IDS_OP_CONTAINS;
     case StringId::kItemDefault: return IDS_ITEM_DEFAULT;
     case StringId::kMsgRuleNameEmpty: return IDS_MSG_RULE_NAME_EMPTY;
+    case StringId::kMsgInvalidRuleThreshold: return IDS_MSG_INVALID_RULE_THRESHOLD;
+    case StringId::kLabelFirstRuleCondition: return IDS_LABEL_FIRST_RULE_CONDITION;
     case StringId::kMsgPatternEmpty: return IDS_MSG_PATTERN_EMPTY;
     case StringId::kMsgSelectRuleToEdit: return IDS_MSG_SELECT_RULE_TO_EDIT;
     case StringId::kMsgSelectRuleToDelete: return IDS_MSG_SELECT_RULE_TO_DELETE;

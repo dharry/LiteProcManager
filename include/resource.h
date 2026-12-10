@@ -176,6 +176,7 @@
 #define IDT_REFRESH_TIMER               501
 #define IDT_SEARCH_DEBOUNCE_TIMER       502
 #define IDT_FILTER_SAVE_TIMER           503
+#define IDT_PERFORMANCE_TIMER           504
 #define WM_APP_TRAYMSG                  (WM_APP + 1)
 #define WM_APP_SERVICE_SNAPSHOT_READY   (WM_APP + 2)
 
@@ -509,6 +510,8 @@
 #define IDS_PERF_GRAPH_60S_CPU_PCT      10378
 #define IDS_PERF_GRAPH_60S_MEM          10379
 #define IDS_PERF_GRAPH_60S_NET          10380
+#define IDS_MSG_INVALID_RULE_THRESHOLD    10500
+#define IDS_LABEL_FIRST_RULE_CONDITION    10501
 #define IDS_PERF_MEMORY_COMPOSITION     10381
 #define IDS_PERF_IN_USE                 10382
 #define IDS_PERF_AVAILABLE              10383

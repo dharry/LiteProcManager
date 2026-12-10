@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <iomanip>
+#include <iterator>
+#include <limits>
 #include <sstream>
 
 #include "language_manager.h"
@@ -27,6 +30,9 @@ struct EditDialogContext {
   HWND hwnd_pattern{nullptr};
   HWND hwnd_chk_not_found{nullptr};
   HWND hwnd_level{nullptr};
+  int initial_column_selection{0};
+  int initial_operator_selection{0};
+  std::wstring initial_threshold_text;
   HWND hwnd_col{nullptr};
   HWND hwnd_op{nullptr};
   HWND hwnd_value{nullptr};
@@ -60,7 +66,9 @@ LRESULT CALLBACK RuleEditDialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
       SetDlgItemTextW(hwnd, IDC_RULE_LBL_PATTERN, LanguageManager::GetString(StringId::kPatternLabel));
       SetDlgItemTextW(hwnd, IDC_RULE_CHK_NOT_FOUND, LanguageManager::GetString(StringId::kLabelNotifyIfNotFound));
       SetDlgItemTextW(hwnd, IDC_RULE_LBL_LEVEL, LanguageManager::GetString(StringId::kLabelLevel));
-      SetDlgItemTextW(hwnd, IDC_RULE_LBL_CONDITION, LanguageManager::GetString(StringId::kConditionLabel));
+      SetDlgItemTextW(hwnd, IDC_RULE_LBL_CONDITION, LanguageManager::GetString(
+          ctx->rule.conditions.size() > 1 ? StringId::kLabelFirstRuleCondition
+                                         : StringId::kConditionLabel));
       SetDlgItemTextW(hwnd, IDC_RULE_LBL_COOLDOWN, LanguageManager::GetString(StringId::kCooldownLabel));
       SetDlgItemTextW(hwnd, IDOK, LanguageManager::GetString(StringId::kBtnSave));
       SetDlgItemTextW(hwnd, IDCANCEL, LanguageManager::GetString(StringId::kBtnCancel));
@@ -173,8 +181,11 @@ LRESULT CALLBACK RuleEditDialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
 
       // Threshold Value
       std::wostringstream woss;
-      woss << init_val;
-      SetWindowTextW(ctx->hwnd_value, woss.str().c_str());
+      woss << std::setprecision(std::numeric_limits<double>::max_digits10) << init_val;
+      ctx->initial_column_selection = col_idx;
+      ctx->initial_operator_selection = op_idx;
+      ctx->initial_threshold_text = woss.str();
+      SetWindowTextW(ctx->hwnd_value, ctx->initial_threshold_text.c_str());
 
       // Cooldown Slider (1-60 seconds)
       SendMessageW(ctx->hwnd_slider_cooldown, TBM_SETRANGE, TRUE, MAKELPARAM(1, 60));
@@ -224,36 +235,43 @@ LRESULT CALLBACK RuleEditDialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         int level_sel = static_cast<int>(SendMessageW(ctx->hwnd_level, CB_GETCURSEL, 0, 0));
         ctx->rule.level = (level_sel == 1) ? EventLevel::kCritical : EventLevel::kWarning;
 
-        // Condition
-        MonitorCondition cond;
-        int col_sel = static_cast<int>(SendMessageW(ctx->hwnd_col, CB_GETCURSEL, 0, 0));
-        ProcessColumnId selected_col = ProcessColumnId::kCpu;
-        if (col_sel >= 0) {
-          LRESULT data = SendMessageW(ctx->hwnd_col, CB_GETITEMDATA, col_sel, 0);
-          if (data != CB_ERR) {
-            selected_col = static_cast<ProcessColumnId>(data);
+        const int col_sel = static_cast<int>(
+            SendMessageW(ctx->hwnd_col, CB_GETCURSEL, 0, 0));
+        const int op_sel = static_cast<int>(
+            SendMessageW(ctx->hwnd_op, CB_GETCURSEL, 0, 0));
+        const int threshold_length = GetWindowTextLengthW(ctx->hwnd_value);
+        std::wstring threshold_text(static_cast<size_t>(threshold_length) + 1, L'\0');
+        threshold_text.resize(GetWindowTextW(
+            ctx->hwnd_value, threshold_text.data(), threshold_length + 1));
+
+        // Preserve the stored condition on metadata-only edits.
+        if (ctx->is_new || col_sel != ctx->initial_column_selection ||
+            op_sel != ctx->initial_operator_selection ||
+            threshold_text != ctx->initial_threshold_text) {
+          const LRESULT column = SendMessageW(ctx->hwnd_col, CB_GETITEMDATA, col_sel, 0);
+          constexpr ComparisonOperator operators[] = {
+              ComparisonOperator::kGreaterThanOrEqual, ComparisonOperator::kGreaterThan,
+              ComparisonOperator::kLessThanOrEqual, ComparisonOperator::kLessThan,
+              ComparisonOperator::kEqual, ComparisonOperator::kNotEqual};
+          if (column == CB_ERR || op_sel < 0 || op_sel >= static_cast<int>(std::size(operators))) {
+            return TRUE;
           }
+
+          MonitorCondition condition;
+          condition.column_id = static_cast<ProcessColumnId>(column);
+          condition.op = operators[op_sel];
+          const auto value = MonitorRule::ParseNumericThreshold(
+              threshold_text, condition.column_id);
+          if (!value) {
+            MessageBoxW(hwnd, LanguageManager::GetString(StringId::kMsgInvalidRuleThreshold),
+                        LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONWARNING);
+            SetFocus(ctx->hwnd_value);
+            SendMessageW(ctx->hwnd_value, EM_SETSEL, 0, -1);
+            return TRUE;
+          }
+          condition.numeric_value = *value;
+          ctx->rule.SetFirstCondition(condition);
         }
-        cond.column_id = selected_col;
-
-        int op_sel = static_cast<int>(SendMessageW(ctx->hwnd_op, CB_GETCURSEL, 0, 0));
-        if (op_sel == 0) cond.op = ComparisonOperator::kGreaterThanOrEqual;
-        else if (op_sel == 1) cond.op = ComparisonOperator::kGreaterThan;
-        else if (op_sel == 2) cond.op = ComparisonOperator::kLessThanOrEqual;
-        else if (op_sel == 3) cond.op = ComparisonOperator::kLessThan;
-        else if (op_sel == 4) cond.op = ComparisonOperator::kEqual;
-        else if (op_sel == 5) cond.op = ComparisonOperator::kNotEqual;
-
-        GetWindowTextW(ctx->hwnd_value, buf, 256);
-        double val = _wtof(buf);
-        if (MonitorRule::IsBytesColumn(selected_col)) {
-          val = val * 1024.0; // K (KiB) to Bytes
-        }
-        cond.numeric_value = val;
-
-        ctx->rule.conditions.clear();
-        ctx->rule.conditions.push_back(cond);
-        ctx->rule.logical_op = LogicalOperator::kAnd;
 
         int cd = static_cast<int>(SendMessageW(ctx->hwnd_slider_cooldown, TBM_GETPOS, 0, 0));
         ctx->rule.cooldown_seconds = std::clamp(cd, 1, 60);
