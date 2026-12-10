@@ -960,7 +960,8 @@ void MainWindow::InitializeComponents() {
   // 2. ListView
   listview_hwnd_ = CreateWindowExW(
       WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
-      WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | WS_CLIPSIBLINGS,
+      WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_OWNERDATA | LVS_SHAREIMAGELISTS |
+          LVS_SHOWSELALWAYS | WS_CLIPSIBLINGS,
       0, 42, settings_.window_width, settings_.window_height - 42 - 24,
       hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_LISTVIEW)), instance_, nullptr);
 
