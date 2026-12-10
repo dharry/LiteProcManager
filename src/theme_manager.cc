@@ -2,6 +2,8 @@
 
 #include "theme_manager.h"
 
+#include <memory>
+
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "uxtheme.lib")
 
@@ -324,10 +326,8 @@ LRESULT CALLBACK HeaderSubclassProc(
     }
 
     case WM_NCDESTROY: {
-      if (data) {
-        delete data;
-      }
       RemoveWindowSubclass(hwnd, HeaderSubclassProc, uIdSubclass);
+      delete data;
       break;
     }
   }
@@ -347,8 +347,12 @@ void ThemeManager::ApplyListViewHeaderTheme(
   if (GetWindowSubclass(header, HeaderSubclassProc, kHeaderSubclassId, &ref_data)) {
     data = reinterpret_cast<HeaderSubclassData*>(ref_data);
   } else {
-    data = new HeaderSubclassData();
-    SetWindowSubclass(header, HeaderSubclassProc, kHeaderSubclassId, reinterpret_cast<DWORD_PTR>(data));
+    auto pending = std::make_unique<HeaderSubclassData>();
+    if (!SetWindowSubclass(header, HeaderSubclassProc, kHeaderSubclassId,
+                           reinterpret_cast<DWORD_PTR>(pending.get()))) {
+      return;
+    }
+    data = pending.release();
   }
 
   if (data) {
