@@ -51,7 +51,7 @@ class ServiceManagerService {
 
  private:
   struct CachedServiceConfig {
-    DWORD start_type{SERVICE_DEMAND_START};
+    std::optional<DWORD> start_type;
     std::wstring account_name;
     std::wstring description;
     std::chrono::steady_clock::time_point refreshed_at;

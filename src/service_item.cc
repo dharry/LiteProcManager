@@ -29,7 +29,10 @@ std::wstring ServiceItem::GetStateString() const {
 }
 
 std::wstring ServiceItem::GetStartTypeString() const {
-  switch (start_type) {
+  if (!start_type) {
+    return LanguageManager::GetString(StringId::kServiceStartTypeUnknown);
+  }
+  switch (*start_type) {
     case SERVICE_AUTO_START:
       return LanguageManager::GetString(StringId::kServiceStartTypeAuto);
     case SERVICE_DEMAND_START:

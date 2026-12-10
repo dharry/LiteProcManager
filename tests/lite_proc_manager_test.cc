@@ -1411,7 +1411,7 @@ TEST_CLASS(LanguageManagerTests) {
         found_rpcss = true;
         Assert::IsFalse(s->display_name.empty());
         Assert::AreEqual(static_cast<DWORD>(SERVICE_RUNNING), s->state);
-        Assert::AreEqual(static_cast<DWORD>(SERVICE_AUTO_START), s->start_type);
+        Assert::IsTrue(s->start_type == static_cast<DWORD>(SERVICE_AUTO_START));
         break;
       }
     }
@@ -1434,6 +1434,16 @@ TEST_CLASS(LanguageManagerTests) {
     auto services = service.GetServicesSnapshot(&cancellation);
 
     Assert::IsFalse(services.has_value());
+  }
+
+  TEST_METHOD(ServiceItem_UnknownStartupTypeIsDistinctFromManual) {
+    ServiceItem item;
+    Assert::IsFalse(item.start_type.has_value());
+    Assert::AreEqual(std::wstring(LanguageManager::GetString(StringId::kServiceStartTypeUnknown)),
+                     item.GetStartTypeString());
+    item.start_type = SERVICE_DEMAND_START;
+    Assert::AreEqual(std::wstring(LanguageManager::GetString(StringId::kServiceStartTypeManual)),
+                     item.GetStartTypeString());
   }
 
   TEST_METHOD(ServiceItem_StateAndStartTypeStrings_ReturnNonEmpty) {

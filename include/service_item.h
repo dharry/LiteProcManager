@@ -4,6 +4,7 @@
 #define LITE_PROC_MANAGER_SERVICE_ITEM_H_
 
 #include <windows.h>
+#include <optional>
 #include <string>
 
 namespace lite_proc_manager {
@@ -13,7 +14,7 @@ struct ServiceItem {
   std::wstring display_name;
   DWORD pid{0};
   DWORD state{SERVICE_STOPPED};
-  DWORD start_type{SERVICE_DEMAND_START};
+  std::optional<DWORD> start_type;
   std::wstring account_name;
   std::wstring description;
 

@@ -3518,9 +3518,12 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   AppendMenuW(service_context_menu_, MF_SEPARATOR, 0, nullptr);
 
   HMENU startup_sub = CreatePopupMenu();
-  UINT auto_check = (svc->start_type == SERVICE_AUTO_START) ? (MF_STRING | MF_CHECKED) : MF_STRING;
-  UINT manual_check = (svc->start_type == SERVICE_DEMAND_START) ? (MF_STRING | MF_CHECKED) : MF_STRING;
-  UINT disabled_check = (svc->start_type == SERVICE_DISABLED) ? (MF_STRING | MF_CHECKED) : MF_STRING;
+  const auto startup_check = [&svc](DWORD start_type) -> UINT {
+    return svc->start_type == start_type ? MF_STRING | MF_CHECKED : MF_STRING;
+  };
+  const UINT auto_check = startup_check(SERVICE_AUTO_START);
+  const UINT manual_check = startup_check(SERVICE_DEMAND_START);
+  const UINT disabled_check = startup_check(SERVICE_DISABLED);
   AppendMenuW(startup_sub, auto_check, IDM_SERVICE_STARTUP_AUTO, LanguageManager::GetString(StringId::kServiceStartTypeAuto));
   AppendMenuW(startup_sub, manual_check, IDM_SERVICE_STARTUP_MANUAL, LanguageManager::GetString(StringId::kServiceStartTypeManual));
   AppendMenuW(startup_sub, disabled_check, IDM_SERVICE_STARTUP_DISABLED, LanguageManager::GetString(StringId::kServiceStartTypeDisabled));
