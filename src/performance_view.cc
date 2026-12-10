@@ -9,6 +9,7 @@
 #include <cmath>
 #include <vector>
 
+#include "performance_data_service.h"
 #include "performance_formatter.h"
 #include "performance_graph_renderer.h"
 #include "theme_manager.h"
@@ -1059,7 +1060,6 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
   if (graph_rc.bottom - graph_rc.top > 12 &&
       graph_rc.right - graph_rc.left > 12) {
-    std::array<double, 60> buf{};
     if (cpu_graph_mode_ == CpuGraphMode::kLogicalProcessors &&
         !snapshot_.cpu_core_histories.empty()) {
       const size_t core_count = snapshot_.cpu_core_histories.size();
@@ -1083,18 +1083,19 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
                         r * (cell_h + kCoreGridGap);
           const RECT cell_rc{x, y, x + cell_w, y + cell_h};
           const auto& core_hist = snapshot_.cpu_core_histories[i];
-          const size_t n = core_hist.CopyTo(buf.data(), buf.size());
+          const auto graph = PerformanceDataService::BuildCpuGraphSeries(
+              core_hist, snapshot_.cpu_sample_times);
           PerformanceGraphRenderer::DrawTimeSeriesGraph(
-              hdc, cell_rc, buf.data(), n, core_hist.Capacity(), 100.0,
+              hdc, cell_rc, graph.data(), graph.size(), graph.size(), 100.0,
               cpu_style);
         }
       }
     } else {
-      const size_t n =
-          snapshot_.cpu_overall_history.CopyTo(buf.data(), buf.size());
+      const auto graph = PerformanceDataService::BuildCpuGraphSeries(
+          snapshot_.cpu_overall_history, snapshot_.cpu_sample_times);
       PerformanceGraphRenderer::DrawTimeSeriesGraph(
-          hdc, graph_rc, buf.data(), n,
-          snapshot_.cpu_overall_history.Capacity(), 100.0, cpu_style);
+          hdc, graph_rc, graph.data(), graph.size(), graph.size(), 100.0,
+          cpu_style);
     }
   }
 

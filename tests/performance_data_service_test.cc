@@ -2,6 +2,7 @@
 
 #include "CppUnitTest.h"
 
+#include <cmath>
 #include <thread>
 #include <vector>
 
@@ -58,6 +59,28 @@ TEST_CLASS(PerformanceDataServiceTests) {
     Assert::AreEqual(1200.0, histories[0].send_bps_history.At(0), 0.001);
     Assert::AreEqual(2400.0, histories[0].send_bps_history.Latest(), 0.001);
     Assert::AreEqual(6800.0, histories[0].recv_bps_history.Latest(), 0.001);
+  }
+
+  TEST_METHOD(BuildCpuGraphSeries_ShouldPlaceSamplesByAgeAndLeaveGaps) {
+    using namespace std::chrono;
+    RingBuffer<steady_clock::time_point, 60> times;
+    RingBuffer<double, 60> values;
+    const auto now = steady_clock::time_point{};
+    times.Push(now - seconds(61));
+    values.Push(10.0);
+    times.Push(now - seconds(60));
+    values.Push(20.0);
+    times.Push(now - seconds(5));
+    values.Push(30.0);
+    times.Push(now);
+    values.Push(40.0);
+
+    const auto graph = PerformanceDataService::BuildCpuGraphSeries(values, times);
+    Assert::AreEqual(20.0, graph.front(), 0.001);
+    Assert::IsTrue(std::isnan(graph[1]));
+    Assert::AreEqual(30.0, graph[55], 0.001);
+    Assert::IsTrue(std::isnan(graph[59]));
+    Assert::AreEqual(40.0, graph.back(), 0.001);
   }
 
   TEST_METHOD(LiveSample_ShouldPopulateHistoriesAndStaticInfo) {

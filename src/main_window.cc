@@ -749,6 +749,7 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   UpdateWindow(hwnd_);
 
   UpdateTimerInterval();
+  SetTimer(hwnd_, IDT_PERFORMANCE_TIMER, 1000, nullptr);
   SampleAndUpdatePerformanceView();
   RefreshData();
 
@@ -1216,7 +1217,6 @@ void MainWindow::RefreshData() {
   }
 
   if (current_tab_ == MainTab::kPerformance) {
-    SampleAndUpdatePerformanceView();
     UpdateStatusLabels();
     return;
   }
@@ -2972,7 +2972,10 @@ void MainWindow::UpdateTabControlStates() {
 
 void MainWindow::SampleAndUpdatePerformanceView() {
   const auto& snapshot = performance_data_service_.Sample();
-  performance_view_.UpdateSnapshot(snapshot);
+  if (current_tab_ == MainTab::kPerformance) {
+    performance_view_.UpdateSnapshot(snapshot);
+    UpdateStatusLabels();
+  }
 }
 
 PerformanceStrings MainWindow::BuildPerformanceStrings() const {
@@ -3562,10 +3565,9 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
     }
 
     case WM_TIMER: {
-      if (wparam == IDT_REFRESH_TIMER) {
-        if (current_tab_ != MainTab::kPerformance) {
-          SampleAndUpdatePerformanceView();
-        }
+      if (wparam == IDT_PERFORMANCE_TIMER) {
+        SampleAndUpdatePerformanceView();
+      } else if (wparam == IDT_REFRESH_TIMER) {
         RefreshData();
       } else if (wparam == IDT_SEARCH_DEBOUNCE_TIMER) {
         KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
@@ -4095,6 +4097,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         RemoveWindowSubclass(header, HeaderSubclassProc, 1);
       }
       KillTimer(hwnd_, IDT_REFRESH_TIMER);
+      KillTimer(hwnd_, IDT_PERFORMANCE_TIMER);
       KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
       KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
       performance_view_.Destroy();

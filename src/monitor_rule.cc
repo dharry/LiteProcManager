@@ -4,6 +4,8 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
 #include <cwchar>
 #include <cwctype>
 #include <iomanip>
@@ -251,6 +253,14 @@ std::wstring MonitorRule::EventLevelToString(EventLevel level) {
                                           : LanguageManager::GetString(StringId::kLevelWarning);
 }
 
+void MonitorRule::SetFirstCondition(const MonitorCondition& condition) {
+  if (conditions.empty()) {
+    conditions.push_back(condition);
+  } else {
+    conditions.front() = condition;
+  }
+}
+
 bool MonitorRule::MatchesProcess(const ProcessItem& item) const {
   if (!enabled) return false;
   if (target_pattern.empty()) return true;  // 空なら全プロセス対象
@@ -320,6 +330,23 @@ bool MonitorRule::Evaluate(const ProcessItem& item, std::wstring* out_reasons) c
   }
 
   return true;
+}
+
+std::optional<double> MonitorRule::ParseNumericThreshold(
+    const std::wstring& text, ProcessColumnId column_id) {
+  const wchar_t* begin = text.c_str();
+  wchar_t* end = nullptr;
+  errno = 0;
+  double value = std::wcstod(begin, &end);
+  if (end == begin || errno == ERANGE) return std::nullopt;
+
+  const wchar_t* limit = begin + text.size();
+  while (end < limit && std::iswspace(*end)) ++end;
+  if (end != limit) return std::nullopt;
+
+  if (IsBytesColumn(column_id)) value *= 1024.0;
+  if (!std::isfinite(value)) return std::nullopt;
+  return value;
 }
 
 bool MonitorRule::IsBytesColumn(ProcessColumnId id) {
