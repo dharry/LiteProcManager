@@ -45,6 +45,27 @@ inline std::wstring ToString<AppTheme>(const AppTheme& q) {
 }  // namespace VisualStudio
 }  // namespace Microsoft
 
+namespace lite_proc_manager {
+
+class ProcessSnapshotServiceTestAccess {
+ public:
+  static void SetQuery(ProcessSnapshotService& service,
+                       PfnNtQuerySystemInformation query) {
+    service.pfn_nt_query_system_information_ = query;
+  }
+
+  static void SetAllocator(ProcessSnapshotService& service,
+                           decltype(&VirtualAlloc) allocator) {
+    service.allocate_buffer_ = allocator;
+  }
+
+  static void Enrich(ProcessSnapshotService& service, ProcessItem& item) {
+    service.EnrichProcessDetails(&item, ProcessSnapshotOptions::None());
+  }
+};
+
+}  // namespace lite_proc_manager
+
 namespace LiteProcManagerTests {
 
 FILETIME MakeFileTime(uint64_t value) {
@@ -136,8 +157,72 @@ TEST_CLASS(IconHelperTests) {
   }
 };
 
+NTSTATUS NTAPI QueryIdleProcess(ULONG, PVOID buffer, ULONG, PULONG length) {
+  auto* entry = static_cast<SYSTEM_PROCESS_INFORMATION_DETAILED*>(buffer);
+  *entry = {};
+  *length = sizeof(*entry);
+  return kStatusSuccess;
+}
+
+NTSTATUS NTAPI QueryGrowingProcessList(ULONG info_class, PVOID buffer,
+                                      ULONG buffer_size, PULONG length) {
+  constexpr ULONG kRequiredSize = 2 * 1024 * 1024;
+  if (buffer_size >= kRequiredSize) {
+    return QueryIdleProcess(info_class, buffer, buffer_size, length);
+  }
+  *length = kRequiredSize;
+  return kStatusInfoLengthMismatch;
+}
+
+LPVOID WINAPI FailSnapshotAllocation(LPVOID, SIZE_T, DWORD, DWORD) {
+  return nullptr;
+}
+
 TEST_CLASS(ProcessSnapshotTests) {
  public:
+  TEST_METHOD(ShouldRecoverFromInitialAndGrowthAllocationFailures) {
+    ProcessSnapshotService service;
+    ProcessSnapshotServiceTestAccess::SetQuery(service, &QueryIdleProcess);
+    ProcessSnapshotServiceTestAccess::SetAllocator(service, &FailSnapshotAllocation);
+    Assert::IsFalse(service.GetSnapshot().success);
+
+    ProcessSnapshotServiceTestAccess::SetAllocator(service, &VirtualAlloc);
+    Assert::IsTrue(service.GetSnapshot().success);
+
+    ProcessSnapshotServiceTestAccess::SetQuery(service, &QueryGrowingProcessList);
+    ProcessSnapshotServiceTestAccess::SetAllocator(service, &FailSnapshotAllocation);
+    const auto failed_growth = service.GetSnapshot();
+    Assert::IsFalse(failed_growth.success);
+    Assert::IsTrue(failed_growth.items.empty());
+
+    ProcessSnapshotServiceTestAccess::SetQuery(service, &QueryIdleProcess);
+    Assert::IsTrue(service.GetSnapshot().success);
+
+    ProcessSnapshotServiceTestAccess::SetQuery(service, &QueryGrowingProcessList);
+    ProcessSnapshotServiceTestAccess::SetAllocator(service, &VirtualAlloc);
+    Assert::IsTrue(service.GetSnapshot().success);
+  }
+
+  TEST_METHOD(ShouldEnrichOnlyMatchingProcessCreationTime) {
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    Assert::IsTrue(GetProcessTimes(GetCurrentProcess(), &creation, &exit,
+                                  &kernel, &user) != FALSE);
+    ProcessSnapshotService service;
+    ProcessItem current;
+    current.process_id = GetCurrentProcessId();
+    current.start_time = creation;
+    ProcessSnapshotServiceTestAccess::Enrich(service, current);
+    Assert::IsFalse(current.file_path.empty());
+
+    ProcessItem stale;
+    stale.process_id = current.process_id;
+    stale.start_time = FILETIME{creation.dwLowDateTime ^ 1u,
+                               creation.dwHighDateTime};
+    ProcessSnapshotServiceTestAccess::Enrich(service, stale);
+    Assert::IsTrue(stale.file_path.empty());
+    Assert::IsTrue(stale.command_line.empty());
+  }
+
   TEST_METHOD(SnapshotOptions_ShouldIncludeOnlyRequestedDynamicColumns) {
     auto options = ProcessSnapshotOptions::None();
     Assert::IsFalse(options.query_priority);

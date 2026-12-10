@@ -29,6 +29,7 @@ struct SystemTotals {
 struct SnapshotResult {
   std::vector<std::shared_ptr<ProcessItem>> items;
   SystemTotals totals;
+  bool success{false};
 };
 
 struct ProcessSnapshotOptions {
@@ -85,6 +86,7 @@ class ProcessSnapshotService {
       ProcessItem* item);
 
  private:
+  friend class ProcessSnapshotServiceTestAccess;
 
   struct ProcessStaticCache {
     std::optional<FILETIME> start_time;
@@ -113,6 +115,7 @@ class ProcessSnapshotService {
   using PfnGetProcessDpiAwareness = HRESULT(WINAPI*)(HANDLE hProcess, int* value);
 
   PfnNtQuerySystemInformation pfn_nt_query_system_information_{nullptr};
+  decltype(&VirtualAlloc) allocate_buffer_{&VirtualAlloc};
   HMODULE ntdll_module_{nullptr};
   HMODULE loaded_shcore_module_{nullptr};
   PfnGetProcessDpiAwareness pfn_get_process_dpi_awareness_{nullptr};
