@@ -1396,7 +1396,9 @@ TEST_CLASS(LanguageManagerTests) {
 
   TEST_METHOD(ServiceManagerService_EnumServices_ReturnsItems) {
     ServiceManagerService service;
-    auto services = service.GetServicesSnapshot();
+    auto snapshot = service.GetServicesSnapshot();
+    Assert::IsTrue(snapshot.has_value());
+    const auto& services = *snapshot;
 
     // In a typical Windows system, there are at least dozens of services
     Assert::IsTrue(services.size() > 10);
@@ -1420,7 +1422,8 @@ TEST_CLASS(LanguageManagerTests) {
     auto warm_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - warm_start);
 
-    Assert::AreEqual(services.size(), warm_services.size());
+    Assert::IsTrue(warm_services.has_value());
+    Assert::AreEqual(services.size(), warm_services->size());
     Assert::IsTrue(warm_elapsed < std::chrono::milliseconds(500));
   }
 
@@ -1430,7 +1433,7 @@ TEST_CLASS(LanguageManagerTests) {
 
     auto services = service.GetServicesSnapshot(&cancellation);
 
-    Assert::IsTrue(services.empty());
+    Assert::IsFalse(services.has_value());
   }
 
   TEST_METHOD(ServiceItem_StateAndStartTypeStrings_ReturnNonEmpty) {

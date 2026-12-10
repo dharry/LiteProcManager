@@ -38,16 +38,16 @@ std::wstring GetSystemErrorMessage(DWORD error_code) {
 
 }  // namespace
 
-std::vector<std::shared_ptr<ServiceItem>> ServiceManagerService::GetServicesSnapshot(
+std::optional<ServiceManagerService::Snapshot> ServiceManagerService::GetServicesSnapshot(
     const std::atomic_bool* cancellation) {
-  std::vector<std::shared_ptr<ServiceItem>> result;
+  Snapshot result;
   if (cancellation && cancellation->load(std::memory_order_relaxed)) {
-    return result;
+    return std::nullopt;
   }
 
   SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ENUMERATE_SERVICE | SC_MANAGER_CONNECT);
   if (!scm) {
-    return result;
+    return std::nullopt;
   }
 
   std::vector<ServiceStatusRecord> service_statuses;
@@ -65,7 +65,7 @@ std::vector<std::shared_ptr<ServiceItem>> ServiceManagerService::GetServicesSnap
       cancellation, &service_statuses);
   if (!enumeration_succeeded) {
     CloseServiceHandle(scm);
-    return result;
+    return std::nullopt;
   }
 
   result.reserve(service_statuses.size());
@@ -162,7 +162,10 @@ std::vector<std::shared_ptr<ServiceItem>> ServiceManagerService::GetServicesSnap
 
   CloseServiceHandle(scm);
 
-  if (!cancelled) {
+  if (cancelled || (cancellation && cancellation->load(std::memory_order_relaxed))) {
+    return std::nullopt;
+  }
+  {
     std::lock_guard<std::mutex> lock(config_cache_mutex_);
     for (auto cached = config_cache_.begin(); cached != config_cache_.end();) {
       if (active_service_names.find(cached->first) == active_service_names.end()) {

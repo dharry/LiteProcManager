@@ -3274,9 +3274,10 @@ void MainWindow::ServiceRefreshWorker() {
         &service_refresh_cancellation_);
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
     if (service_refresh_stopping_) return;
+    if (!services) continue;
 
     const bool wake_up_pending = pending_services_.has_value();
-    pending_services_ = std::move(services);
+    pending_services_ = std::move(*services);
     if (!wake_up_pending &&
         !PostMessageW(hwnd_, WM_APP_SERVICE_SNAPSHOT_READY, 0, 0)) {
       pending_services_.reset();

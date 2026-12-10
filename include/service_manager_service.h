@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,8 +25,10 @@ class ServiceManagerService {
   ServiceManagerService() = default;
   ~ServiceManagerService() = default;
 
-  // Retrieve current snapshot of all services
-  std::vector<std::shared_ptr<ServiceItem>> GetServicesSnapshot(
+  using Snapshot = std::vector<std::shared_ptr<ServiceItem>>;
+
+  // An absent result denotes failure or cancellation. A successful snapshot can be empty.
+  std::optional<Snapshot> GetServicesSnapshot(
       const std::atomic_bool* cancellation = nullptr);
 
   // Control operations
