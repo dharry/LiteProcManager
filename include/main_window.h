@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "app_settings.h"
@@ -50,7 +51,18 @@ class MainWindow {
   struct ProcessIdentity {
     uint32_t process_id{0};
     uint64_t creation_time{0};
+
+    bool operator==(const ProcessIdentity& other) const noexcept {
+      return process_id == other.process_id && creation_time == other.creation_time;
+    }
   };
+
+  struct ProcessIdentityHash {
+    size_t operator()(const ProcessIdentity& identity) const noexcept;
+  };
+
+  using TreeNodeIndex =
+      std::unordered_map<ProcessIdentity, HTREEITEM, ProcessIdentityHash>;
 
   struct ProcessListViewState {
     std::vector<ProcessIdentity> selected_items;
@@ -65,9 +77,9 @@ class MainWindow {
     std::optional<ProcessIdentity> first_visible_item;
   };
 
-  struct TreeNodeHandle {
-    ProcessIdentity identity;
-    HTREEITEM item{nullptr};
+  struct ServiceRestartResult {
+    bool succeeded{false};
+    std::wstring error;
   };
 
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
@@ -89,10 +101,9 @@ class MainWindow {
   void UpdateListView(const ProcessListViewState* preserved_state = nullptr);
   void UpdateTreeView(const ProcessTreeViewState* preserved_state = nullptr);
   void AddTreeNode(HTREEITEM parent_node, const std::shared_ptr<ProcessItem>& process,
-                   std::vector<TreeNodeHandle>* node_handles);
+                   TreeNodeIndex& node_index);
   void SortItems();
   static std::optional<ProcessIdentity> GetProcessIdentity(const ProcessItem& process);
-  static bool IsSameProcessIdentity(const ProcessIdentity& lhs, const ProcessIdentity& rhs);
   ProcessListViewState CaptureListViewState() const;
   ProcessTreeViewState CaptureTreeViewState() const;
 
@@ -147,6 +158,8 @@ class MainWindow {
   void StartSelectedService();
   void StopSelectedService();
   void RestartSelectedService();
+  void CompleteServiceRestart();
+  bool IsServiceRestarting(const std::wstring& service_name) const;
   void ChangeSelectedServiceStartupType(DWORD start_type);
   void ShowServiceContextMenu(int x, int y);
   void GoToSelectedServiceProcess();
@@ -229,6 +242,10 @@ class MainWindow {
   std::atomic_bool service_refresh_cancellation_{false};
   // Guarded by service_refresh_mutex_. One wake-up covers the latest result.
   std::optional<std::vector<std::shared_ptr<ServiceItem>>> pending_services_;
+  std::optional<std::wstring> service_restart_request_;
+  std::optional<ServiceRestartResult> service_restart_result_;
+  // UI-thread state, retained until the completion result is processed.
+  std::wstring restarting_service_name_;
 
   HBRUSH search_active_brush_{nullptr};
   HFONT list_font_{nullptr};
