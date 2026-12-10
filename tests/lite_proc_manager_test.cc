@@ -3,6 +3,7 @@
 #include "CppUnitTest.h"
 
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -154,6 +155,30 @@ TEST_CLASS(IconHelperTests) {
 
     DeleteFileW(linked_path.c_str());
     DeleteFileW(original_path.c_str());
+  }
+
+  TEST_METHOD(Destruction_ShouldReleaseImageListAndIconsAfterEviction) {
+    const auto exercise_cache = [] {
+      IconHelper icons(1);
+      icons.Initialize(16);
+      Assert::IsNotNull(icons.GetDefaultIcon());
+      Assert::IsNotNull(icons.GetImageList());
+      const int first = icons.GetIconIndex(L"C:\\IconCacheTest\\first.exe");
+      Assert::IsTrue(first > 0);
+      Assert::AreEqual(first, icons.GetIconIndex(L"C:\\IconCacheTest\\second.txt"));
+    };
+    exercise_cache();  // Initialize shell and common-control caches before measuring.
+    HANDLE process = GetCurrentProcess();
+    const DWORD gdi_before = GetGuiResources(process, GR_GDIOBJECTS);
+    const DWORD user_before = GetGuiResources(process, GR_USEROBJECTS);
+    for (int i = 0; i < 32; ++i) {
+      exercise_cache();
+    }
+    // Allow small test-host fluctuations, while catching one leak per cycle.
+    Assert::IsTrue(GetGuiResources(process, GR_GDIOBJECTS) <= gdi_before + 2,
+                   L"GDI objects accumulated after IconHelper destruction");
+    Assert::IsTrue(GetGuiResources(process, GR_USEROBJECTS) <= user_before + 2,
+                   L"USER objects accumulated after IconHelper destruction");
   }
 };
 
@@ -1263,6 +1288,37 @@ TEST_CLASS(LanguageManagerTests) {
     Assert::AreEqual(std::wstring(L"SecondService"),
                      records[1].service_name);
     Assert::AreEqual(static_cast<DWORD>(SERVICE_STOPPED), records[1].state);
+  }
+
+  TEST_METHOD(ServiceEnumeration_ShouldOwnNamesAfterPageBufferReuse) {
+    const auto enumerate_page = [](BYTE* buffer, DWORD size, DWORD* needed,
+                                   DWORD* returned, DWORD* resume) -> DWORD {
+      struct Page {
+        ENUM_SERVICE_STATUS_PROCESSW status;
+        wchar_t name[32];
+        wchar_t display[32];
+      } page{};
+      Assert::IsTrue(size >= sizeof(page));
+      const bool first = *resume == 0;
+      wcscpy_s(page.name, first ? L"Alpha" : L"Bravo");
+      wcscpy_s(page.display, first ? L"Alpha service" : L"Bravo service");
+      auto* destination = reinterpret_cast<Page*>(buffer);
+      page.status.lpServiceName = destination->name;
+      page.status.lpDisplayName = destination->display;
+      std::memcpy(buffer, &page, sizeof(page));
+      *needed = 0;
+      *returned = 1;
+      *resume = first ? 1 : 0;
+      return ERROR_SUCCESS;
+    };
+
+    std::vector<ServiceStatusRecord> records;
+    Assert::IsTrue(EnumerateServiceStatusRecords(enumerate_page, nullptr, &records));
+    Assert::AreEqual(size_t{2}, records.size());
+    Assert::AreEqual(std::wstring(L"Alpha"), records[0].service_name);
+    Assert::AreEqual(std::wstring(L"Alpha service"), records[0].display_name);
+    Assert::AreEqual(std::wstring(L"Bravo"), records[1].service_name);
+    Assert::AreEqual(std::wstring(L"Bravo service"), records[1].display_name);
   }
 
   TEST_METHOD(ServiceManagerService_EnumServices_ReturnsItems) {

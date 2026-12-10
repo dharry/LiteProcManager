@@ -128,6 +128,9 @@
     <ClCompile Include="memory_network_collector_test.cc" />
     <ClCompile Include="performance_graph_renderer_test.cc" />
     <ClCompile Include="performance_data_service_test.cc" />
+    <ClCompile Include="performance_view_test.cc" />
+    <ClCompile Include="..\src\performance_view.cc" />
+    <ClCompile Include="..\src\theme_manager.cc" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\resource.rc" />

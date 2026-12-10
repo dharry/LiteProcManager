@@ -5,6 +5,9 @@ set(TEST_SOURCES
     memory_network_collector_test.cc
     performance_graph_renderer_test.cc
     performance_data_service_test.cc
+    performance_view_test.cc
+    ../src/performance_view.cc
+    ../src/theme_manager.cc
     ../src/language_manager.cc
     ../src/icon_helper.cc
     ../src/process_snapshot_service.cc
