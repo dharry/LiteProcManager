@@ -2231,10 +2231,19 @@ void MainWindow::ExportSelectedAsTsv() {
 void MainWindow::OpenMonitorSettings() {
   MonitorDialog dlg(hwnd_, settings_.monitor_rules, settings_.theme, ui_font_);
   if (dlg.Show()) {
-    settings_.monitor_rules = dlg.GetRules();
-    monitor_service_.SetRules(settings_.monitor_rules);
-    settings_.SaveMonitorRules();
+    SaveAndApplyMonitorRules(dlg.GetRules());
   }
+}
+
+void MainWindow::SaveAndApplyMonitorRules(std::vector<MonitorRule> rules) {
+  settings_.monitor_rules.swap(rules);
+  if (!settings_.SaveMonitorRules()) {
+    settings_.monitor_rules.swap(rules);
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMonitorRulesSaveFailed),
+                LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
+    return;
+  }
+  monitor_service_.SetRules(settings_.monitor_rules);
 }
 
 void MainWindow::ApplyTheme() {
@@ -2463,11 +2472,11 @@ void MainWindow::AddSelectedProcessToMonitor() {
   auto proc = GetSelectedProcess();
   if (!proc) return;
 
+  auto rules = settings_.monitor_rules;
   if (MonitorDialog::ShowAddRuleForProcess(
-          hwnd_, proc->name, proc->process_id, &settings_.monitor_rules,
+          hwnd_, proc->name, proc->process_id, &rules,
           settings_.theme, ui_font_)) {
-    monitor_service_.SetRules(settings_.monitor_rules);
-    settings_.SaveMonitorRules();
+    SaveAndApplyMonitorRules(std::move(rules));
   }
 }
 

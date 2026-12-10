@@ -594,11 +594,11 @@ bool AppSettings::SaveSettingsTo(const std::wstring& path) const {
   return WriteUtf8File(path, json_str);
 }
 
-void AppSettings::SaveMonitorRules() const {
-  SaveMonitorRulesTo(GetMonitorRulesJsonPath());
+bool AppSettings::SaveMonitorRules() const {
+  return SaveMonitorRulesTo(GetMonitorRulesJsonPath());
 }
 
-void AppSettings::SaveMonitorRulesTo(const std::wstring& path) const {
+bool AppSettings::SaveMonitorRulesTo(const std::wstring& path) const {
   JsonObject root_obj;
   JsonArray rules_arr;
 
@@ -638,7 +638,7 @@ void AppSettings::SaveMonitorRulesTo(const std::wstring& path) const {
 
   JsonValue root(root_obj);
   std::wstring json_str = root.Serialize(2);
-  WriteUtf8File(path, json_str);
+  return WriteUtf8File(path, json_str);
 }
 
 void AppSettings::Save() const {

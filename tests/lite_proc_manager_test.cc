@@ -1042,7 +1042,7 @@ TEST_CLASS(SettingsAndMonitorTests) {
     settings.excluded_processes = {L"Memory Compression", L"Secure System", L"CustomProc.exe"};
 
     settings.SaveSettingsTo(test_settings_path);
-    settings.SaveMonitorRulesTo(test_rules_path);
+    Assert::IsTrue(settings.SaveMonitorRulesTo(test_rules_path));
 
     AppSettings loaded = AppSettings::LoadFrom(test_settings_path, test_rules_path);
     Assert::AreEqual(AppTheme::kDark, loaded.theme);
@@ -1462,6 +1462,11 @@ TEST_CLASS(LanguageManagerTests) {
     item.start_type = SERVICE_DISABLED;
     Assert::IsFalse(item.GetStateString().empty());
     Assert::IsFalse(item.GetStartTypeString().empty());
+  }
+
+  TEST_METHOD(AppSettings_MonitorRulesSaveReportsFailure) {
+    AppSettings settings;
+    Assert::IsFalse(settings.SaveMonitorRulesTo(L"?:\\monitor-rules.json"));
   }
 
   TEST_METHOD(AppSettings_RefreshIntervalSeconds_Range0to30_Persists) {

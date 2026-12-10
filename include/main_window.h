@@ -118,6 +118,7 @@ class MainWindow {
   void SearchSelectedProcessOnline();
   void ShowSelectedProcessProperties();
   void OpenMonitorSettings();
+  void SaveAndApplyMonitorRules(std::vector<MonitorRule> rules);
   void OpenOptionsDialog();
   void ShowAboutDialog();
   void ApplyTheme();

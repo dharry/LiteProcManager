@@ -70,11 +70,11 @@ class AppSettings {
       bool process_list_visible) const;
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
   bool SaveSettings() const;
-  void SaveMonitorRules() const;
+  bool SaveMonitorRules() const;
   void Save() const;
 
   bool SaveSettingsTo(const std::wstring& path) const;
-  void SaveMonitorRulesTo(const std::wstring& path) const;
+  bool SaveMonitorRulesTo(const std::wstring& path) const;
 
   static constexpr const wchar_t* kAutoStartRegistrySubkey =
       L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
