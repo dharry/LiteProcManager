@@ -104,7 +104,7 @@
   - 保存失敗（ディスクフルや権限エラーなど）を呼び出し元へ返し、ユーザーへ通知できる設計になっているか。
 
 ### 3.4 ビルド経路の一貫性とテストの副作用防止
-- **MSBuild と CMake の同期 (`LiteProcManager.sln`, `CMakeLists.txt`, `tests/`)**:
+- **MSBuild と CMake の同期 (`LiteProcManager.slnx`, `CMakeLists.txt`, `tests/`)**:
   - `.vcxproj` に追加されたソースファイルやコンパイルフラグ、テスト設定が `CMakeLists.txt` 側にも反映されているか。
 - **単体テストの隔離 (`tests/lite_proc_manager_test.cc`)**:
   - 単体テストが開発者・実行ユーザーの実際の `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` や本番設定ファイルを書き換えてテスト失敗時に環境を壊すことがないか。

@@ -48,4 +48,4 @@ flowchart TD
 1. **フェーズ 0 (準備)**: ブランチ `feature/performance-tab` 作成、設計書・スケジュール書・`performance_types.h` コミット。
 2. **フェーズ 1 (並列開発)**: `t1`〜`t5` の 5 つの `git worktree` を作成し、5 体のサブエージェントを同時起動。所有ファイルを厳密に分離することでコンフリクト発生を最小化。
 3. **フェーズ 2 (マージ・統合)**: T1→T2→T3→T4→T5 の順に `feature/performance-tab` へ `--no-ff` マージし、一時 Worktree を撤去。続いて T6（`PerformanceDataService`, `MainWindow` タブ統合, `LanguageManager` / `resource.rc`, `.vcxproj` / `CMakeLists.txt`）を実装。
-4. **フェーズ 3 (検証)**: VS2026 環境で `LiteProcManager.sln` (Release|x64) ビルド、全ユニットテスト実行、`.agents/skills/code-check/scripts/run_audit_checks.ps1` による監査を実施し、問題ゼロで最終コミット。
+4. **フェーズ 3 (検証)**: VS2026 環境で `LiteProcManager.slnx` (Release|x64) ビルド、全ユニットテスト実行、`.agents/skills/code-check/scripts/run_audit_checks.ps1` による監査を実施し、問題ゼロで最終コミット。

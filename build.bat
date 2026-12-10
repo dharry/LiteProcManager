@@ -52,8 +52,8 @@ if %errorlevel% neq 0 (
 powershell -Command "Get-Process -Name 'LiteProcManager*' -ErrorAction SilentlyContinue | Stop-Process -Force" >nul 2>&1
 
 :: 4. Build Solution via MSBuild
-echo [*] Building LiteProcManager.sln [%CONFIG% ^| x64]...
-msbuild "LiteProcManager.sln" /p:Configuration=%CONFIG% /p:Platform=x64 /nologo /verbosity:minimal /m
+echo [*] Building LiteProcManager.slnx [%CONFIG% ^| x64]...
+msbuild "LiteProcManager.slnx" /p:Configuration=%CONFIG% /p:Platform=x64 /nologo /verbosity:minimal /m
 if %errorlevel% neq 0 (
     echo.
     echo [ERROR] Build FAILED with error code %errorlevel%.

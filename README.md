@@ -78,6 +78,7 @@ LiteProcManagerはWindowsのタスクマネージャーよりそこそこ超軽�
 ### 1. 前提要件
 * OS: Windows 10 / 11 (x64)
 * 開発環境: Visual Studio 2026（ v145 ツールセット対応）
+* ソリューション [LiteProcManager.slnx](LiteProcManager.slnx)
 * インストーラー: Inno Setup 7
 
 ### 2.  ビルド

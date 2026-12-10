@@ -83,8 +83,8 @@ $VsDevCmdCandidates = @(
 $VsDevCmd = $VsDevCmdCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 if (-not $SkipBuild -and $VsDevCmd) {
-    Write-Host "  Building LiteProcManager.sln [$Configuration|x64] with /W4 check..."
-    $buildCmd = "`"$VsDevCmd`" -arch=x64 >nul 2>&1 && msbuild `"$RepoRoot\LiteProcManager.sln`" /p:Configuration=$Configuration /p:Platform=x64 /nologo /verbosity:minimal /m"
+    Write-Host "  Building LiteProcManager.slnx [$Configuration|x64] with /W4 check..."
+    $buildCmd = "`"$VsDevCmd`" -arch=x64 >nul 2>&1 && msbuild `"$RepoRoot\LiteProcManager.slnx`" /p:Configuration=$Configuration /p:Platform=x64 /nologo /verbosity:minimal /m"
     cmd.exe /c $buildCmd
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  [WARN] MSBuild returned exit code $LASTEXITCODE" -ForegroundColor Red
