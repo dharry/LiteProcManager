@@ -594,25 +594,6 @@ constexpr ProcessColumnId kFilterColumnIds[] = {
 };
 constexpr int kFilterColumnCount = static_cast<int>(std::size(kFilterColumnIds));
 
-// Returns true for byte-unit columns where user input is in KiB (K)
-bool IsMemoryBytesColumn(ProcessColumnId id) {
-  switch (id) {
-    case ProcessColumnId::kWorkingSet:
-    case ProcessColumnId::kPrivateWorkingSet:
-    case ProcessColumnId::kPeakWorkingSet:
-    case ProcessColumnId::kCommitSize:
-    case ProcessColumnId::kPagedPool:
-    case ProcessColumnId::kNonPagedPool:
-    case ProcessColumnId::kIoReadBytes:
-    case ProcessColumnId::kIoWriteBytes:
-    case ProcessColumnId::kIoOtherBytes:
-    case ProcessColumnId::kDedicatedGpuMemory:
-    case ProcessColumnId::kSharedGpuMemory:
-      return true;
-    default:
-      return false;
-  }
-}
 
 ProcessColumnId GetFilterColumnId(int combo_index) {
   if (combo_index < 0 || combo_index >= kFilterColumnCount) {
@@ -1107,19 +1088,19 @@ void MainWindow::InitializeComponents() {
   SendMessageW(filter_val_edit_, WM_SETFONT, reinterpret_cast<WPARAM>(hfont), TRUE);
   SendMessageW(filter_val_edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(4, 4));
 
-  // Restore saved value - show in KiB (K) if memory column
-  if (settings_.display_filter_enabled && settings_.display_filter_condition.numeric_value != 0.0) {
-    bool is_bytes = IsMemoryBytesColumn(settings_.display_filter_condition.column_id);
-    double display_val = is_bytes
-        ? settings_.display_filter_condition.numeric_value / 1024.0
-        : settings_.display_filter_condition.numeric_value;
-    wchar_t num_buf[64];
-    swprintf_s(num_buf, L"%.6g", display_val);
-    SetWindowTextW(filter_val_edit_, num_buf);
-  } else if (settings_.display_filter_enabled &&
-             !settings_.display_filter_condition.string_value.empty() &&
-             !IsMemoryBytesColumn(settings_.display_filter_condition.column_id)) {
-    SetWindowTextW(filter_val_edit_, settings_.display_filter_condition.string_value.c_str());
+  if (settings_.display_filter_enabled) {
+    const auto& condition = settings_.display_filter_condition;
+    if (!condition.string_value.empty()) {
+      SetWindowTextW(filter_val_edit_, condition.string_value.c_str());
+    } else if (MonitorRule::IsNumericColumn(condition.column_id)) {
+      const bool bytes_in_kib = MonitorRule::IsBytesColumn(condition.column_id) &&
+                                condition.column_id != ProcessColumnId::kWorkingSetDelta;
+      const double value = bytes_in_kib ? condition.numeric_value / 1024.0
+                                       : condition.numeric_value;
+      wchar_t text[64]{};
+      swprintf_s(text, L"%.17g", value);
+      SetWindowTextW(filter_val_edit_, text);
+    }
   }
 
   saved_filters_btn_ = CreateWindowExW(
@@ -1264,40 +1245,13 @@ void MainWindow::ApplyConditionFilter() {
 }
 
 void MainWindow::OnFilterConditionChanged(bool refresh_snapshot) {
-  // Read column selection via shared table
-  int col_sel = static_cast<int>(SendMessageW(filter_col_combo_, CB_GETCURSEL, 0, 0));
-  settings_.display_filter_condition.column_id = GetFilterColumnId(col_sel);
-  bool is_bytes = IsMemoryBytesColumn(settings_.display_filter_condition.column_id);
-
-  // Read operator selection
-  int op_sel = static_cast<int>(SendMessageW(filter_op_combo_, CB_GETCURSEL, 0, 0));
-  if (op_sel >= 0 && op_sel <= static_cast<int>(ComparisonOperator::kContains)) {
-    settings_.display_filter_condition.op = static_cast<ComparisonOperator>(op_sel);
-  }
-
-  std::wstring val_str = ReadEditText(filter_val_edit_);
-  if (val_str.empty()) {
-    settings_.display_filter_enabled = false;
-    settings_.display_filter_condition.numeric_value = 0.0;
-    settings_.display_filter_condition.string_value.clear();
-  } else {
-    settings_.display_filter_enabled = true;
-    if (settings_.display_filter_condition.op == ComparisonOperator::kContains) {
-      settings_.display_filter_condition.string_value = val_str;
-      settings_.display_filter_condition.numeric_value = 0.0;
-    } else {
-      wchar_t* end_ptr = nullptr;
-      double numeric = std::wcstod(val_str.c_str(), &end_ptr);
-      if (end_ptr != val_str.c_str()) {
-        // For memory columns, user input is in KiB (K)
-        settings_.display_filter_condition.numeric_value = is_bytes ? numeric * 1024.0 : numeric;
-        settings_.display_filter_condition.string_value = val_str;
-      } else {
-        settings_.display_filter_condition.string_value = val_str;
-        settings_.display_filter_condition.numeric_value = 0.0;
-      }
-    }
-  }
+  const auto filter = CaptureFilter();
+  const auto condition = filter.ParseCondition();
+  filter_value_invalid_ = !condition.has_value();
+  InvalidateRect(filter_val_edit_, nullptr, TRUE);
+  if (!condition) return;
+  settings_.display_filter_condition = *condition;
+  settings_.display_filter_enabled = !filter.value.empty();
 
   ScheduleFilterSettingsSave();
   if (refresh_snapshot) {
@@ -1306,17 +1260,18 @@ void MainWindow::OnFilterConditionChanged(bool refresh_snapshot) {
     ApplyConditionFilter();
     ApplyFilterAndDisplay();
   }
-  if (filter_val_edit_) {
-    InvalidateRect(filter_val_edit_, nullptr, TRUE);
-  }
 }
 
 SavedProcessFilter MainWindow::CaptureFilter() const {
   SavedProcessFilter filter;
   filter.query = ReadEditText(search_edit_);
   if (IsSearchPlaceholderOrEmpty(filter.query)) filter.query.clear();
-  filter.column = settings_.display_filter_condition.column_id;
-  filter.op = settings_.display_filter_condition.op;
+  const int col_sel = static_cast<int>(SendMessageW(filter_col_combo_, CB_GETCURSEL, 0, 0));
+  filter.column = GetFilterColumnId(col_sel);
+  const int op_sel = static_cast<int>(SendMessageW(filter_op_combo_, CB_GETCURSEL, 0, 0));
+  if (op_sel >= 0 && op_sel <= static_cast<int>(ComparisonOperator::kContains)) {
+    filter.op = static_cast<ComparisonOperator>(op_sel);
+  }
   filter.value = ReadEditText(filter_val_edit_);
   if (sort_column_index_ >= 0 && sort_column_index_ < static_cast<int>(visible_process_columns_.size())) {
     filter.sort_column = visible_process_columns_[sort_column_index_];
@@ -1326,6 +1281,11 @@ SavedProcessFilter MainWindow::CaptureFilter() const {
 }
 
 void MainWindow::ApplySavedFilter(const SavedProcessFilter& filter) {
+  if (!filter.ParseCondition()) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgInvalidRuleThreshold),
+                LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
+    return;
+  }
   KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
   restoring_filter_ = true;
   SetWindowTextW(search_edit_, filter.query.c_str());
@@ -1387,6 +1347,12 @@ void MainWindow::ShowSavedFiltersMenu() {
     return;
   }
   if (cmd != kSave && cmd != kManage) return;
+  if (cmd == kSave && !current.ParseCondition()) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgInvalidRuleThreshold),
+                LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
+    SetFocus(filter_val_edit_);
+    return;
+  }
   auto draft = filters;
   bool accepted = cmd == kSave
       ? SaveFilterDialog(hwnd_, settings_.theme, ui_font_, current, draft)
@@ -4302,6 +4268,11 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
     case WM_CTLCOLOREDIT: {
       HDC hdc = reinterpret_cast<HDC>(wparam);
       HWND edit_hwnd = reinterpret_cast<HWND>(lparam);
+      if (edit_hwnd == filter_val_edit_ && filter_value_invalid_) {
+        SetTextColor(hdc, RGB(150, 25, 25));
+        SetBkColor(hdc, RGB(253, 253, 223));
+        return reinterpret_cast<INT_PTR>(search_active_brush_);
+      }
       if (edit_hwnd == search_edit_ || edit_hwnd == filter_val_edit_) {
         wchar_t buf[256] = {0};
         GetWindowTextW(edit_hwnd, buf, static_cast<int>(std::size(buf)));

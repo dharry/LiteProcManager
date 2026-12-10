@@ -350,7 +350,7 @@ bool MonitorRule::Evaluate(const ProcessItem& item, std::wstring* out_reasons) c
 }
 
 std::optional<double> MonitorRule::ParseNumericThreshold(
-    const std::wstring& text, ProcessColumnId column_id) {
+    const std::wstring& text, ProcessColumnId column_id, bool bytes_in_kib) {
   const wchar_t* begin = text.c_str();
   wchar_t* end = nullptr;
   errno = 0;
@@ -361,7 +361,7 @@ std::optional<double> MonitorRule::ParseNumericThreshold(
   while (end < limit && std::iswspace(*end)) ++end;
   if (end != limit) return std::nullopt;
 
-  if (IsBytesColumn(column_id)) value *= 1024.0;
+  if (bytes_in_kib && IsBytesColumn(column_id)) value *= 1024.0;
   if (!std::isfinite(value)) return std::nullopt;
   return value;
 }

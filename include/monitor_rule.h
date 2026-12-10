@@ -87,7 +87,7 @@ class MonitorRule {
   static bool IsNumericColumn(ProcessColumnId id);
   static bool IsBytesColumn(ProcessColumnId id);
   static std::optional<double> ParseNumericThreshold(
-      const std::wstring& text, ProcessColumnId column_id);
+      const std::wstring& text, ProcessColumnId column_id, bool bytes_in_kib = true);
   static const std::vector<ProcessColumnId>& GetNumericRuleColumnIds();
 };
 

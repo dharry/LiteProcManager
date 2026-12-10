@@ -167,6 +167,19 @@ bool WriteUtf8File(const std::wstring& path, const std::wstring& wide_content) {
 
 AppSettings::AppSettings() : columns(ProcessColumnInfo::GetDefaultColumns()) {}
 
+std::optional<MonitorCondition> SavedProcessFilter::ParseCondition() const {
+  MonitorCondition condition{column, op, 0.0, value};
+  if (value.empty() || !MonitorRule::IsNumericColumn(column)) return condition;
+  if (op == ComparisonOperator::kContains) return std::nullopt;
+
+  // Display filters have historically taken working-set differences in bytes.
+  const auto threshold = MonitorRule::ParseNumericThreshold(
+      value, column, column != ProcessColumnId::kWorkingSetDelta);
+  if (!threshold) return std::nullopt;
+  condition.numeric_value = *threshold;
+  return condition;
+}
+
 std::optional<ProcessSnapshotOptions> AppSettings::GetProcessSnapshotOptions(
     bool process_list_visible) const {
   auto options = ProcessSnapshotOptions::None();
@@ -407,6 +420,22 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
 
         settings.display_filter_condition.numeric_value = df[L"NumericValue"].as_double(0.0);
         settings.display_filter_condition.string_value = df[L"StringValue"].as_string(L"");
+        auto& condition = settings.display_filter_condition;
+        if (settings.display_filter_enabled && MonitorRule::IsNumericColumn(condition.column_id)) {
+          SavedProcessFilter filter;
+          filter.column = condition.column_id;
+          filter.op = condition.op;
+          filter.value = condition.string_value;
+          if (filter.op == ComparisonOperator::kContains) {
+            settings.display_filter_enabled = false;
+          } else if (!filter.value.empty()) {
+            const auto parsed = filter.ParseCondition();
+            settings.display_filter_enabled = parsed.has_value();
+            if (parsed) condition = *parsed;
+          } else if (!df[L"NumericValue"].is_number()) {
+            settings.display_filter_enabled = false;
+          }
+        }
       }
 
       if (root[L"SavedFilters"].is_array()) {

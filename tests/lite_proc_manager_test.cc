@@ -1718,6 +1718,29 @@ TEST_CLASS(AuditFixRegressionTests) {
     }
   }
 
+  TEST_METHOD(SavedFilters_ValidateNumericInputAndPreserveDisplayUnits) {
+    SavedProcessFilter filter;
+    filter.column = ProcessColumnId::kPid;
+    for (const auto* invalid : {L"12x", L"abc", L"nan", L"inf", L" "}) {
+      filter.value = invalid;
+      Assert::IsFalse(filter.ParseCondition().has_value());
+    }
+    filter.value = L"0";
+    Assert::AreEqual(0.0, filter.ParseCondition().value().numeric_value);
+    filter.column = ProcessColumnId::kWorkingSet;
+    filter.value = L"1.5";
+    Assert::AreEqual(1536.0, filter.ParseCondition().value().numeric_value);
+    filter.value = L"1e308";
+    Assert::IsFalse(filter.ParseCondition().has_value());
+    filter.column = ProcessColumnId::kWorkingSetDelta;
+    filter.value = L"-1024";
+    Assert::AreEqual(-1024.0, filter.ParseCondition().value().numeric_value);
+    filter.op = ComparisonOperator::kContains;
+    Assert::IsFalse(filter.ParseCondition().has_value());
+    filter.column = ProcessColumnId::kName;
+    Assert::AreEqual(filter.value, filter.ParseCondition().value().string_value);
+  }
+
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
     const std::wstring path = L"test_saved_filters.json";
     AppSettings settings;

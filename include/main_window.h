@@ -199,6 +199,7 @@ class MainWindow {
   HWND filter_val_edit_{nullptr};
   HWND saved_filters_btn_{nullptr};
   bool restoring_filter_{false};
+  bool filter_value_invalid_{false};
   HWND filter_clear_btn_{nullptr};
 
   // Tab & Views

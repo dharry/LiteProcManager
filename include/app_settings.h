@@ -37,6 +37,8 @@ struct SavedProcessFilter {
   std::wstring value;  // Text in the filter edit, including the displayed unit convention.
   std::optional<ProcessColumnId> sort_column;
   bool ascending{true};
+
+  std::optional<MonitorCondition> ParseCondition() const;
 };
 
 class AppSettings {
