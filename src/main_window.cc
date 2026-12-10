@@ -52,11 +52,6 @@ enum class ExportSaveResult {
   kError,
 };
 
-struct ServiceSnapshotMessage {
-  uint64_t generation{0};
-  std::vector<std::shared_ptr<ServiceItem>> services;
-};
-
 struct AboutDialogContext {
   AppTheme theme{AppTheme::kLight};
   HFONT ui_font{nullptr};
@@ -1787,10 +1782,14 @@ void MainWindow::UpdateListView(const ProcessListViewState* preserved_state) {
 
 void MainWindow::UpdateTreeView(const ProcessTreeViewState* preserved_state) {
   SendMessageW(treeview_hwnd_, WM_SETREDRAW, FALSE, 0);
-  TreeView_DeleteAllItems(treeview_hwnd_);
+  if (!TreeView_DeleteAllItems(treeview_hwnd_)) {
+    SendMessageW(treeview_hwnd_, WM_SETREDRAW, TRUE, 0);
+    return;
+  }
 
   std::vector<TreeNodeHandle> node_handles;
-  auto root_items = ProcessSnapshotService::BuildProcessTree(filtered_processes_);
+  tree_view_processes_ = filtered_processes_;
+  auto root_items = ProcessSnapshotService::BuildProcessTree(tree_view_processes_);
   for (const auto& root : root_items) {
     AddTreeNode(TVI_ROOT, root, &node_handles);
   }
@@ -1891,7 +1890,7 @@ std::shared_ptr<ProcessItem> MainWindow::GetSelectedProcess() {
     tvi.hItem = sel;
     if (TreeView_GetItem(treeview_hwnd_, &tvi) && tvi.lParam != 0) {
       auto* raw_ptr = reinterpret_cast<ProcessItem*>(tvi.lParam);
-      for (const auto& proc : all_processes_) {
+      for (const auto& proc : tree_view_processes_) {
         if (proc.get() == raw_ptr) return proc;
       }
     }
@@ -3063,7 +3062,6 @@ void MainWindow::RefreshServicesData() {
   {
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
     if (service_refresh_stopping_) return;
-    ++service_refresh_requested_generation_;
     service_refresh_requested_ = true;
   }
   service_refresh_cv_.notify_one();
@@ -3079,25 +3077,17 @@ void MainWindow::StopServiceRefreshWorker() {
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
     service_refresh_stopping_ = true;
     service_refresh_cancellation_.store(true, std::memory_order_relaxed);
+    pending_services_.reset();
   }
   service_refresh_cv_.notify_one();
 
   if (service_refresh_thread_.joinable()) {
     service_refresh_thread_.join();
   }
-
-  if (hwnd_) {
-    MSG message{};
-    while (PeekMessageW(&message, hwnd_, WM_APP_SERVICE_SNAPSHOT_READY,
-                        WM_APP_SERVICE_SNAPSHOT_READY, PM_REMOVE)) {
-      delete reinterpret_cast<ServiceSnapshotMessage*>(message.lParam);
-    }
-  }
 }
 
 void MainWindow::ServiceRefreshWorker() {
   while (true) {
-    uint64_t generation = 0;
     {
       std::unique_lock<std::mutex> lock(service_refresh_mutex_);
       service_refresh_cv_.wait(lock, [this] {
@@ -3105,22 +3095,19 @@ void MainWindow::ServiceRefreshWorker() {
       });
       if (service_refresh_stopping_) return;
 
-      generation = service_refresh_requested_generation_;
       service_refresh_requested_ = false;
     }
 
     auto services = service_manager_service_.GetServicesSnapshot(
         &service_refresh_cancellation_);
-    if (service_refresh_cancellation_.load(std::memory_order_relaxed)) {
-      return;
-    }
+    std::lock_guard<std::mutex> lock(service_refresh_mutex_);
+    if (service_refresh_stopping_) return;
 
-    auto message = std::make_unique<ServiceSnapshotMessage>();
-    message->generation = generation;
-    message->services = std::move(services);
-    if (PostMessageW(hwnd_, WM_APP_SERVICE_SNAPSHOT_READY, 0,
-                     reinterpret_cast<LPARAM>(message.get()))) {
-      message.release();
+    const bool wake_up_pending = pending_services_.has_value();
+    pending_services_ = std::move(services);
+    if (!wake_up_pending &&
+        !PostMessageW(hwnd_, WM_APP_SERVICE_SNAPSHOT_READY, 0, 0)) {
+      pending_services_.reset();
     }
   }
 }
@@ -3557,15 +3544,17 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
     }
 
     case WM_APP_SERVICE_SNAPSHOT_READY: {
-      std::unique_ptr<ServiceSnapshotMessage> snapshot(
-          reinterpret_cast<ServiceSnapshotMessage*>(lparam));
-      if (snapshot && snapshot->generation > service_refresh_applied_generation_) {
-        service_refresh_applied_generation_ = snapshot->generation;
-        all_services_ = std::move(snapshot->services);
-        if (current_tab_ == MainTab::kServices) {
-          ApplyServiceFilterAndDisplay();
-          UpdateStatusLabels();
-        }
+      std::vector<std::shared_ptr<ServiceItem>> services;
+      {
+        std::lock_guard<std::mutex> lock(service_refresh_mutex_);
+        if (!pending_services_) return 0;
+        services = std::move(*pending_services_);
+        pending_services_.reset();
+      }
+      all_services_ = std::move(services);
+      if (current_tab_ == MainTab::kServices) {
+        ApplyServiceFilterAndDisplay();
+        UpdateStatusLabels();
       }
       return 0;
     }
