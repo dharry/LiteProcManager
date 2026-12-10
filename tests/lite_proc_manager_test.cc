@@ -1681,6 +1681,42 @@ TEST_CLASS(AuditFixRegressionTests) {
     DeleteFileW(test_rules.c_str());
   }
 
+  TEST_METHOD(MonitorService_ShouldNotifyWhenProcessIdentityChanges) {
+    MonitorService service;
+    MonitorRule rule;
+    rule.match_type = ProcessMatchType::kExact;
+    rule.target_pattern = L"worker.exe";
+    rule.cooldown_seconds = 60;
+    rule.notify_if_not_found = true;
+    MonitorCondition condition;
+    condition.numeric_value = 10.0;
+    rule.conditions.push_back(condition);
+    service.SetRules({rule});
+
+    auto first = std::make_shared<ProcessItem>();
+    first->process_id = 42;
+    first->name = L"worker.exe";
+    first->cpu_percent = 25.0;
+    first->start_time = MakeFileTime(100);
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({first}).size());
+    Assert::IsTrue(service.CheckProcesses({first}).empty());
+
+    auto replacement = std::make_shared<ProcessItem>(*first);
+    replacement->start_time = MakeFileTime(200);
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({replacement}).size());
+    Assert::IsTrue(service.CheckProcesses({replacement}).empty());
+    Assert::AreEqual(size_t{1}, service.GetNotifiedCacheSize());
+
+    replacement->start_time.reset();
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({replacement}).size());
+    Assert::IsTrue(service.CheckProcesses({replacement}).empty());
+
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({}).size());
+    Assert::AreEqual(size_t{1}, service.GetNotifiedCacheSize());
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({replacement}).size());
+    Assert::AreEqual(size_t{2}, service.GetNotifiedCacheSize());
+  }
+
   TEST_METHOD(MonitorService_ShouldPruneCooldownCacheOnExitAndRuleRemoval) {
     MonitorService service;
 

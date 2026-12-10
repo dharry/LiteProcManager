@@ -3,7 +3,6 @@
 #include <shellapi.h>
 
 #include <algorithm>
-#include <cwchar>
 #include <unordered_set>
 
 #include "language_manager.h"
@@ -12,35 +11,10 @@
 namespace lite_proc_manager {
 
 namespace {
-constexpr wchar_t kNotFoundSuffix[] = L"_not_found";
-constexpr size_t kNotFoundSuffixLength = 10;
-
-bool ParseNotificationKey(const std::wstring& key, std::wstring* out_rule_id,
-                          bool* out_is_not_found, uint32_t* out_pid) {
-  if (key.size() > kNotFoundSuffixLength &&
-      key.compare(key.size() - kNotFoundSuffixLength, kNotFoundSuffixLength,
-                  kNotFoundSuffix) == 0) {
-    *out_rule_id = key.substr(0, key.size() - kNotFoundSuffixLength);
-    *out_is_not_found = true;
-    *out_pid = 0;
-    return true;
-  }
-
-  size_t sep = key.rfind(L'_');
-  if (sep == std::wstring::npos || sep == 0 || sep + 1 >= key.size()) {
-    return false;
-  }
-
-  *out_rule_id = key.substr(0, sep);
-  *out_is_not_found = false;
-  const wchar_t* pid_start = key.c_str() + sep + 1;
-  wchar_t* end_ptr = nullptr;
-  unsigned long parsed = std::wcstoul(pid_start, &end_ptr, 10);
-  if (end_ptr == pid_start || *end_ptr != L'\0') {
-    return false;
-  }
-  *out_pid = static_cast<uint32_t>(parsed);
-  return true;
+std::optional<uint64_t> GetCreationTime(const ProcessItem& process) {
+  if (!process.start_time) return std::nullopt;
+  const auto& time = *process.start_time;
+  return (static_cast<uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
 }
 }  // namespace
 
@@ -55,17 +29,22 @@ void MonitorService::SetRules(const std::vector<MonitorRule>& rules) {
     active_rule_ids.insert(rule.id);
   }
 
-  for (auto it = last_notified_map_.begin(); it != last_notified_map_.end();) {
-    std::wstring rule_id;
-    bool is_not_found = false;
-    uint32_t pid = 0;
-    if (!ParseNotificationKey(it->first, &rule_id, &is_not_found, &pid) ||
-        active_rule_ids.find(rule_id) == active_rule_ids.end()) {
-      it = last_notified_map_.erase(it);
+  for (auto it = cooldowns_.begin(); it != cooldowns_.end();) {
+    if (active_rule_ids.find(it->first) == active_rule_ids.end()) {
+      it = cooldowns_.erase(it);
     } else {
       ++it;
     }
   }
+}
+
+size_t MonitorService::GetNotifiedCacheSize() const {
+  size_t size = 0;
+  for (const auto& entry : cooldowns_) {
+    size += entry.second.processes.size();
+    if (entry.second.not_found) ++size;
+  }
+  return size;
 }
 
 std::vector<MonitorEvent> MonitorService::CheckProcesses(
@@ -78,27 +57,21 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
   for (const auto& rule : rules_) {
     if (!rule.enabled) continue;
 
+    auto& cooldown = cooldowns_[rule.id];
+    const auto cooldown_duration = std::chrono::seconds(rule.cooldown_seconds);
     bool matched_any_process = false;
 
     for (const auto& proc : processes) {
-      if (rule.MatchesProcess(*proc)) {
+      if (proc && rule.MatchesProcess(*proc)) {
         matched_any_process = true;
         std::wstring reasons;
         if (rule.Evaluate(*proc, &reasons)) {
-          std::wstring key = rule.id + L"_" + std::to_wstring(proc->process_id);
-
-          auto it_last = last_notified_map_.find(key);
-          bool should_notify = true;
-
-          if (it_last != last_notified_map_.end()) {
-            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - it_last->second).count();
-            if (elapsed < rule.cooldown_seconds) {
-              should_notify = false;
-            }
-          }
-
-          if (should_notify) {
-            last_notified_map_[key] = now;
+          const auto creation_time = GetCreationTime(*proc);
+          const auto last = cooldown.processes.find(proc->process_id);
+          if (last == cooldown.processes.end() ||
+              last->second.creation_time != creation_time ||
+              now - last->second.last_notified >= cooldown_duration) {
+            cooldown.processes[proc->process_id] = {creation_time, now};
 
             MonitorEvent ev;
             ev.rule_id = rule.id;
@@ -132,21 +105,10 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
     }
 
     // Process Not Found notification (Deadman / heartbeat check)
-    if (rule.notify_if_not_found && !matched_any_process && !rule.target_pattern.empty()) {
-      std::wstring key = rule.id + L"_not_found";
-
-      auto it_last = last_notified_map_.find(key);
-      bool should_notify = true;
-
-      if (it_last != last_notified_map_.end()) {
-        auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - it_last->second).count();
-        if (elapsed < rule.cooldown_seconds) {
-          should_notify = false;
-        }
-      }
-
-      if (should_notify) {
-        last_notified_map_[key] = now;
+    if (rule.notify_if_not_found && !matched_any_process &&
+        !rule.target_pattern.empty()) {
+      if (!cooldown.not_found || now - *cooldown.not_found >= cooldown_duration) {
+        cooldown.not_found = now;
 
         MonitorEvent ev;
         ev.rule_id = rule.id;
@@ -175,31 +137,25 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
     }
   }
 
-  // Prune cooldown entries for terminated processes or removed rules
-  std::unordered_set<std::wstring> active_rule_ids;
-  active_rule_ids.reserve(rules_.size());
-  for (const auto& rule : rules_) {
-    active_rule_ids.insert(rule.id);
-  }
-
-  std::unordered_set<uint32_t> alive_pids;
-  alive_pids.reserve(processes.size());
+  // Prune cooldowns for processes no longer present in the snapshot.
+  if (cooldowns_.empty()) return triggered_events;
+  std::unordered_map<uint32_t, std::optional<uint64_t>> live_processes;
+  live_processes.reserve(processes.size());
   for (const auto& proc : processes) {
     if (proc) {
-      alive_pids.insert(proc->process_id);
+      live_processes.emplace(proc->process_id, GetCreationTime(*proc));
     }
   }
 
-  for (auto it = last_notified_map_.begin(); it != last_notified_map_.end();) {
-    std::wstring rule_id;
-    bool is_not_found = false;
-    uint32_t pid = 0;
-    if (!ParseNotificationKey(it->first, &rule_id, &is_not_found, &pid) ||
-        active_rule_ids.find(rule_id) == active_rule_ids.end() ||
-        (!is_not_found && alive_pids.find(pid) == alive_pids.end())) {
-      it = last_notified_map_.erase(it);
-    } else {
-      ++it;
+  for (auto& rule_cooldown : cooldowns_) {
+    auto& process_cooldowns = rule_cooldown.second.processes;
+    for (auto it = process_cooldowns.begin(); it != process_cooldowns.end();) {
+      const auto live = live_processes.find(it->first);
+      if (live == live_processes.end() || live->second != it->second.creation_time) {
+        it = process_cooldowns.erase(it);
+      } else {
+        ++it;
+      }
     }
   }
 
