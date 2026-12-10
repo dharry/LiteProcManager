@@ -52,17 +52,20 @@ void ToastWindow::ShowToast(
     const std::wstring& message,
     HWND main_hwnd) {
   auto* toast = new ToastWindow(level, title, message, main_hwnd);
-  if (toast->hwnd_) {
-    active_toasts.push_back(toast->hwnd_);
-    RepositionToasts();
-    // Play subtle system alert sound
-    MessageBeep((level == EventLevel::kCritical) ? MB_ICONHAND : MB_ICONEXCLAMATION);
-  } else {
+  if (!toast->hwnd_) {
     // A successfully created window owns the ToastWindow until
     // WM_NCDESTROY. If window creation fails, no destroy message will release
     // the object, so clean it up here.
     delete toast;
+    return;
   }
+  if (!SetTimer(toast->hwnd_, IDT_AUTO_CLOSE, 5000, nullptr)) {
+    DestroyWindow(toast->hwnd_);
+    return;
+  }
+  active_toasts.push_back(toast->hwnd_);
+  RepositionToasts();
+  MessageBeep((level == EventLevel::kCritical) ? MB_ICONHAND : MB_ICONEXCLAMATION);
 }
 
 ToastWindow::ToastWindow(
@@ -117,9 +120,6 @@ ToastWindow::ToastWindow(
     DWM_WINDOW_CORNER_PREFERENCE corner_pref = DWMWCP_ROUND;
     DwmSetWindowAttribute(hwnd_, DWMWA_WINDOW_CORNER_PREFERENCE, &corner_pref, sizeof(corner_pref));
 
-    SetTimer(hwnd_, IDT_AUTO_CLOSE, 5000, nullptr);  // 5 seconds auto-close
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-    UpdateWindow(hwnd_);
   }
 }
 
@@ -165,7 +165,9 @@ void ToastWindow::Close() {
   if (!closing_) {
     closing_ = true;
     KillTimer(hwnd_, IDT_AUTO_CLOSE);
-    SetTimer(hwnd_, IDT_FADE_OUT, 20, nullptr);
+    if (!SetTimer(hwnd_, IDT_FADE_OUT, 20, nullptr)) {
+      DestroyWindow(hwnd_);
+    }
   }
 }
 
