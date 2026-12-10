@@ -26,6 +26,7 @@
 #include "performance_data_service.h"
 #include "process_export.h"
 #include "resource.h"
+#include "saved_filter_dialog.h"
 #include "theme_manager.h"
 #include "url_helper.h"
 #include "version.h"
@@ -281,6 +282,13 @@ bool CaseInsensitiveContains(const std::wstring& text, const std::wstring& patte
       text.begin(), text.end(), pattern.begin(), pattern.end(),
       [](wchar_t ch1, wchar_t ch2) { return std::towlower(ch1) == std::towlower(ch2); });
   return it != text.end();
+}
+
+std::wstring ReadEditText(HWND edit) {
+  std::wstring text(GetWindowTextLengthW(edit) + 1, L'\0');
+  const int copied = GetWindowTextW(edit, text.data(), static_cast<int>(text.size()));
+  text.resize(copied);
+  return text;
 }
 
 bool IsSearchPlaceholderOrEmpty(const std::wstring& text) {
@@ -1086,22 +1094,8 @@ void MainWindow::InitializeComponents() {
   std::wstring contains_str = LanguageManager::GetString(StringId::kOpContains);
   SendMessageW(filter_op_combo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(contains_str.c_str()));
 
-  {
-    ComparisonOperator saved_ops[] = {
-      ComparisonOperator::kGreaterThan, ComparisonOperator::kGreaterThanOrEqual,
-      ComparisonOperator::kLessThan, ComparisonOperator::kLessThanOrEqual,
-      ComparisonOperator::kEqual, ComparisonOperator::kNotEqual,
-      ComparisonOperator::kContains,
-    };
-    int init_op_sel = 0;
-    for (int oi = 0; oi < static_cast<int>(std::size(saved_ops)); ++oi) {
-      if (saved_ops[oi] == settings_.display_filter_condition.op) {
-        init_op_sel = oi;
-        break;
-      }
-    }
-    SendMessageW(filter_op_combo_, CB_SETCURSEL, init_op_sel, 0);
-  }
+  SendMessageW(filter_op_combo_, CB_SETCURSEL,
+               static_cast<int>(settings_.display_filter_condition.op), 0);
 
   // Value edit (200px)
   filter_val_edit_ = CreateWindowExW(
@@ -1126,6 +1120,11 @@ void MainWindow::InitializeComponents() {
              !IsMemoryBytesColumn(settings_.display_filter_condition.column_id)) {
     SetWindowTextW(filter_val_edit_, settings_.display_filter_condition.string_value.c_str());
   }
+
+  saved_filters_btn_ = CreateWindowExW(
+      0, L"BUTTON", LanguageManager::GetString(StringId::kSavedFilters),
+      WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 580, 64, 100, 24,
+      hwnd_, reinterpret_cast<HMENU>(IDC_SAVED_FILTERS), instance_, nullptr);
 
   // Clear button (×)
   filter_clear_btn_ = CreateWindowExW(
@@ -1263,7 +1262,7 @@ void MainWindow::ApplyConditionFilter() {
   }
 }
 
-void MainWindow::OnFilterConditionChanged() {
+void MainWindow::OnFilterConditionChanged(bool refresh_snapshot) {
   // Read column selection via shared table
   int col_sel = static_cast<int>(SendMessageW(filter_col_combo_, CB_GETCURSEL, 0, 0));
   settings_.display_filter_condition.column_id = GetFilterColumnId(col_sel);
@@ -1271,21 +1270,11 @@ void MainWindow::OnFilterConditionChanged() {
 
   // Read operator selection
   int op_sel = static_cast<int>(SendMessageW(filter_op_combo_, CB_GETCURSEL, 0, 0));
-  ComparisonOperator ops[] = {
-    ComparisonOperator::kGreaterThan, ComparisonOperator::kGreaterThanOrEqual,
-    ComparisonOperator::kLessThan, ComparisonOperator::kLessThanOrEqual,
-    ComparisonOperator::kEqual, ComparisonOperator::kNotEqual,
-    ComparisonOperator::kContains,
-  };
-  if (op_sel >= 0 && op_sel < static_cast<int>(std::size(ops))) {
-    settings_.display_filter_condition.op = ops[op_sel];
+  if (op_sel >= 0 && op_sel <= static_cast<int>(ComparisonOperator::kContains)) {
+    settings_.display_filter_condition.op = static_cast<ComparisonOperator>(op_sel);
   }
 
-  // Read value text
-  wchar_t val_buf[256] = {0};
-  GetWindowTextW(filter_val_edit_, val_buf, static_cast<int>(std::size(val_buf)));
-  std::wstring val_str = val_buf;
-
+  std::wstring val_str = ReadEditText(filter_val_edit_);
   if (val_str.empty()) {
     settings_.display_filter_enabled = false;
     settings_.display_filter_condition.numeric_value = 0.0;
@@ -1310,10 +1299,104 @@ void MainWindow::OnFilterConditionChanged() {
   }
 
   ScheduleFilterSettingsSave();
-  ApplyConditionFilter();
-  ApplyFilterAndDisplay();
+  if (refresh_snapshot) {
+    RefreshData();
+  } else {
+    ApplyConditionFilter();
+    ApplyFilterAndDisplay();
+  }
   if (filter_val_edit_) {
     InvalidateRect(filter_val_edit_, nullptr, TRUE);
+  }
+}
+
+SavedProcessFilter MainWindow::CaptureFilter() const {
+  SavedProcessFilter filter;
+  filter.query = ReadEditText(search_edit_);
+  if (IsSearchPlaceholderOrEmpty(filter.query)) filter.query.clear();
+  filter.column = settings_.display_filter_condition.column_id;
+  filter.op = settings_.display_filter_condition.op;
+  filter.value = ReadEditText(filter_val_edit_);
+  if (sort_column_index_ >= 0 && sort_column_index_ < static_cast<int>(visible_process_columns_.size())) {
+    filter.sort_column = visible_process_columns_[sort_column_index_];
+  }
+  filter.ascending = sort_ascending_;
+  return filter;
+}
+
+void MainWindow::ApplySavedFilter(const SavedProcessFilter& filter) {
+  KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
+  restoring_filter_ = true;
+  SetWindowTextW(search_edit_, filter.query.c_str());
+  SendMessageW(filter_col_combo_, CB_SETCURSEL, FindFilterColumnIndex(filter.column), 0);
+  SendMessageW(filter_op_combo_, CB_SETCURSEL, static_cast<int>(filter.op), 0);
+  SetWindowTextW(filter_val_edit_, filter.value.c_str());
+  restoring_filter_ = false;
+
+  bool hidden_sort = false;
+  if (filter.sort_column) {
+    auto col = std::find(visible_process_columns_.begin(), visible_process_columns_.end(), *filter.sort_column);
+    hidden_sort = col == visible_process_columns_.end();
+    if (!hidden_sort) {
+      sort_column_index_ = static_cast<int>(col - visible_process_columns_.begin());
+      sort_ascending_ = filter.ascending;
+    }
+  } else {
+    sort_column_index_ = -1;
+  }
+  ThemeManager::ApplyListViewHeaderTheme(listview_hwnd_, settings_.theme, sort_column_index_, sort_ascending_);
+  OnFilterConditionChanged(true);
+  if (hidden_sort) {
+    std::wstring message = LanguageManager::GetColumnHeaderText(*filter.sort_column) + L" — " +
+                           LanguageManager::GetString(StringId::kHiddenFilterSort);
+    MessageBoxW(hwnd_, message.c_str(), filter.name.c_str(), MB_OK | MB_ICONINFORMATION);
+  }
+}
+
+void MainWindow::ShowSavedFiltersMenu() {
+  auto& filters = settings_.saved_filters;
+  const auto current = CaptureFilter();
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+  constexpr UINT kSave = 1, kManage = 2, kFirstFilter = 3;
+  for (size_t i = 0; i < filters.size(); ++i) {
+    const auto& f = filters[i];
+    bool matches = current.query == f.query && current.column == f.column &&
+                   current.op == f.op && current.value == f.value &&
+                   current.sort_column == f.sort_column && (!f.sort_column || current.ascending == f.ascending);
+    std::wstring label;
+    for (wchar_t c : f.name) {
+      if (c == L'&') label += L'&';
+      label += c;
+    }
+    AppendMenuW(menu, MF_STRING | (matches ? MF_CHECKED : 0), kFirstFilter + i, label.c_str());
+  }
+  if (!filters.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, kSave, LanguageManager::GetString(StringId::kSaveFilter));
+  AppendMenuW(menu, MF_STRING | (filters.empty() ? MF_GRAYED : 0), kManage,
+              LanguageManager::GetString(StringId::kManageFilters));
+
+  RECT rect{};
+  GetWindowRect(saved_filters_btn_, &rect);
+  UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                            rect.left, rect.bottom, 0, hwnd_, nullptr);
+  DestroyMenu(menu);
+  if (cmd >= kFirstFilter && cmd - kFirstFilter < filters.size()) {
+    ApplySavedFilter(filters[cmd - kFirstFilter]);
+    return;
+  }
+  if (cmd != kSave && cmd != kManage) return;
+  auto draft = filters;
+  bool accepted = cmd == kSave
+      ? SaveFilterDialog(hwnd_, settings_.theme, ui_font_, current, draft)
+      : ManageFiltersDialog(hwnd_, settings_.theme, ui_font_, draft);
+  if (accepted) {
+    filters.swap(draft);
+    if (!SaveSettingsPreservingPendingTheme()) {
+      filters.swap(draft);
+      MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kFilterSaveFailed),
+                  LanguageManager::GetString(StringId::kTitleInfo), MB_OK | MB_ICONERROR);
+    }
   }
 }
 
@@ -1462,9 +1545,7 @@ void MainWindow::ApplyFilterAndDisplay() {
     saved_tree_view_state_ = CaptureTreeViewState();
   }
 
-  wchar_t filter_buf[256] = {0};
-  GetWindowTextW(search_edit_, filter_buf, static_cast<int>(std::size(filter_buf)));
-  std::wstring query = filter_buf;
+  std::wstring query = ReadEditText(search_edit_);
   if (IsSearchPlaceholderOrEmpty(query)) {
     query.clear();
   }
@@ -1515,15 +1596,14 @@ void MainWindow::FlushPendingFilterSettingsSave() {
   filter_settings_save_pending_ = false;
 }
 
-void MainWindow::SaveSettingsPreservingPendingTheme() const {
+bool MainWindow::SaveSettingsPreservingPendingTheme() const {
   if (!pending_theme_change_.has_value()) {
-    settings_.SaveSettings();
-    return;
+    return settings_.SaveSettings();
   }
 
   AppSettings persisted_settings = settings_;
   persisted_settings.theme = pending_theme_change_.value();
-  persisted_settings.SaveSettings();
+  return persisted_settings.SaveSettings();
 }
 
 void MainWindow::SortItems() {
@@ -2182,6 +2262,7 @@ void MainWindow::ApplyTheme() {
   apply_combo_theme(filter_col_combo_);
   apply_combo_theme(filter_op_combo_);
   apply_control_theme(filter_val_edit_);
+  apply_control_theme(saved_filters_btn_);
   apply_control_theme(filter_clear_btn_);
   apply_control_theme(tab_control_);
   apply_control_theme(service_list_view_);
@@ -2647,6 +2728,8 @@ void MainWindow::UpdateLanguageAndUI() {
     UpdateWindow(filter_op_combo_);
   }
   if (filter_val_edit_)  SendMessageW(filter_val_edit_, WM_SETFONT, ui_font_param, TRUE);
+  SetWindowTextW(saved_filters_btn_, LanguageManager::GetString(StringId::kSavedFilters));
+  SendMessageW(saved_filters_btn_, WM_SETFONT, ui_font_param, TRUE);
   if (filter_clear_btn_) SendMessageW(filter_clear_btn_, WM_SETFONT, ui_font_param, TRUE);
 
   // List Font (Mono preferred) applied to ListView, TreeView, and Column Header
@@ -2845,27 +2928,36 @@ void MainWindow::ResizeChildren(int width, int height) {
   SetWindowPos(btn_refresh_, nullptr, right_refresh_x, 7, 32, 26, SWP_NOZORDER);
   SetWindowPos(btn_endtask_, nullptr, right_endtask_x, 7, 32, 26, SWP_NOZORDER);
 
+  ShowWindow(saved_filters_btn_, current_tab_ == MainTab::kProcesses ? SW_SHOW : SW_HIDE);
+
   // Layout Tab Control (y=36, height=26)
   if (tab_control_) {
     SetWindowPos(tab_control_, nullptr, 0, 36, width, 26, SWP_NOZORDER);
   }
 
   if (current_tab_ == MainTab::kProcesses) {
-    // Show Condition Filter Row (Row 2, y=64)
+    // Shrink both input columns on narrow windows so the menu stays reachable.
+    int shortfall = (std::max)(0, 690 - width);
+    int column_width = (std::max)(76, 220 - shortfall / 2);
+    int value_width = (std::max)(48, 200 - (shortfall + 1) / 2);
+    int operator_x = 10 + column_width + 8;
+    int value_x = operator_x + 90 + 8;
+    int clear_x = value_x + value_width + 8;
+    SetWindowPos(saved_filters_btn_, nullptr, clear_x + 36, 64, 100, 24, SWP_NOZORDER);
     if (filter_col_combo_) {
-      SetWindowPos(filter_col_combo_, nullptr, 10, 64, 220, 300, SWP_NOZORDER);
+      SetWindowPos(filter_col_combo_, nullptr, 10, 64, column_width, 300, SWP_NOZORDER);
       ShowWindow(filter_col_combo_, SW_SHOW);
     }
     if (filter_op_combo_) {
-      SetWindowPos(filter_op_combo_, nullptr, 238, 64, 90, 200, SWP_NOZORDER);
+      SetWindowPos(filter_op_combo_, nullptr, operator_x, 64, 90, 200, SWP_NOZORDER);
       ShowWindow(filter_op_combo_, SW_SHOW);
     }
     if (filter_val_edit_) {
-      SetWindowPos(filter_val_edit_, nullptr, 336, 64, 200, 24, SWP_NOZORDER);
+      SetWindowPos(filter_val_edit_, nullptr, value_x, 64, value_width, 24, SWP_NOZORDER);
       ShowWindow(filter_val_edit_, SW_SHOW);
     }
     if (filter_clear_btn_) {
-      SetWindowPos(filter_clear_btn_, nullptr, 544, 64, 28, 24, SWP_NOZORDER);
+      SetWindowPos(filter_clear_btn_, nullptr, clear_x, 64, 28, 24, SWP_NOZORDER);
       ShowWindow(filter_clear_btn_, SW_SHOW);
     }
 
@@ -3774,6 +3866,12 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       int id = LOWORD(wparam);
       int code = HIWORD(wparam);
 
+      if (restoring_filter_ && code == EN_CHANGE &&
+          (id == IDC_SEARCH_EDIT || id == IDC_FILTER_VAL_EDIT)) return 0;
+      if (id == IDC_SAVED_FILTERS && code == BN_CLICKED) {
+        ShowSavedFiltersMenu();
+        return 0;
+      }
       if (id == IDC_SEARCH_EDIT && code == EN_CHANGE) {
         KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
         SetTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER,

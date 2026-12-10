@@ -87,7 +87,7 @@ bool WriteUtf8File(const std::wstring& path, const std::wstring& wide_content) {
   int ulen = WideCharToMultiByte(
       CP_UTF8, WC_ERR_INVALID_CHARS, wide_content.data(),
       static_cast<int>(wide_content.size()), nullptr, 0, nullptr, nullptr);
-  if (ulen <= 0) return false;
+  if (ulen <= 0 || ulen > kMaximumJsonFileBytes) return false;
 
   std::string utf8_content(ulen, '\0');
   if (WideCharToMultiByte(
@@ -409,6 +409,29 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
         settings.display_filter_condition.string_value = df[L"StringValue"].as_string(L"");
       }
 
+      if (root[L"SavedFilters"].is_array()) {
+        std::unordered_set<std::wstring> preset_names;
+        for (const auto& entry : root[L"SavedFilters"].as_array()) {
+          SavedProcessFilter filter;
+          filter.name = entry[L"Name"].as_string();
+          int column = entry[L"Column"].as_int(-1);
+          int op = entry[L"Operator"].as_int(-1);
+          if (filter.name.empty() || !IsValidProcessColumnId(column, default_cols) ||
+              op < 0 || op > static_cast<int>(ComparisonOperator::kContains) ||
+              !preset_names.insert(filter.name).second) continue;
+          filter.query = entry[L"Query"].as_string();
+          filter.column = static_cast<ProcessColumnId>(column);
+          filter.op = static_cast<ComparisonOperator>(op);
+          filter.value = entry[L"Value"].as_string();
+          int sort = entry[L"SortColumn"].as_int(-1);
+          if (IsValidProcessColumnId(sort, default_cols)) {
+            filter.sort_column = static_cast<ProcessColumnId>(sort);
+          }
+          filter.ascending = entry[L"Ascending"].as_bool(true);
+          settings.saved_filters.push_back(std::move(filter));
+        }
+      }
+
       // ExcludedProcesses
       if (root.has_key(L"ExcludedProcesses") && root[L"ExcludedProcesses"].is_array()) {
         std::vector<std::wstring> loaded_excl;
@@ -491,11 +514,11 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
   return settings;
 }
 
-void AppSettings::SaveSettings() const {
-  SaveSettingsTo(GetSettingsJsonPath());
+bool AppSettings::SaveSettings() const {
+  return SaveSettingsTo(GetSettingsJsonPath());
 }
 
-void AppSettings::SaveSettingsTo(const std::wstring& path) const {
+bool AppSettings::SaveSettingsTo(const std::wstring& path) const {
   JsonObject root_obj;
 
   // General Object
@@ -545,6 +568,16 @@ void AppSettings::SaveSettingsTo(const std::wstring& path) const {
     root_obj.push_back({L"DisplayFilter", JsonValue(df_obj)});
   }
 
+  JsonArray presets;
+  for (const auto& filter : saved_filters) {
+    presets.emplace_back(JsonObject{
+        {L"Name", filter.name}, {L"Query", filter.query},
+        {L"Column", static_cast<int>(filter.column)}, {L"Operator", static_cast<int>(filter.op)},
+        {L"Value", filter.value}, {L"Ascending", filter.ascending},
+        {L"SortColumn", filter.sort_column ? static_cast<int>(*filter.sort_column) : -1}});
+  }
+  root_obj.push_back({L"SavedFilters", JsonValue(std::move(presets))});
+
   // ExcludedProcesses Array
   {
     JsonArray excl_arr;
@@ -558,7 +591,7 @@ void AppSettings::SaveSettingsTo(const std::wstring& path) const {
 
   JsonValue root(root_obj);
   std::wstring json_str = root.Serialize(2);
-  WriteUtf8File(path, json_str);
+  return WriteUtf8File(path, json_str);
 }
 
 void AppSettings::SaveMonitorRules() const {

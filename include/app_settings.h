@@ -29,6 +29,16 @@ enum class ViewDisplayMode {
   kProcessTree,
 };
 
+struct SavedProcessFilter {
+  std::wstring name;
+  std::wstring query;
+  ProcessColumnId column{ProcessColumnId::kCpu};
+  ComparisonOperator op{ComparisonOperator::kGreaterThanOrEqual};
+  std::wstring value;  // Text in the filter edit, including the displayed unit convention.
+  std::optional<ProcessColumnId> sort_column;
+  bool ascending{true};
+};
+
 class AppSettings {
  public:
   AppSettings();
@@ -50,6 +60,7 @@ class AppSettings {
   bool is_maximized{false};
   std::vector<ProcessColumnInfo> columns;
   std::vector<MonitorRule> monitor_rules;
+  std::vector<SavedProcessFilter> saved_filters;
   bool display_filter_enabled{false};
   MonitorCondition display_filter_condition;
   std::vector<std::wstring> excluded_processes{L"Memory Compression", L"Secure System", L"System Idle Process"};
@@ -58,11 +69,11 @@ class AppSettings {
   std::optional<ProcessSnapshotOptions> GetProcessSnapshotOptions(
       bool process_list_visible) const;
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
-  void SaveSettings() const;
+  bool SaveSettings() const;
   void SaveMonitorRules() const;
   void Save() const;
 
-  void SaveSettingsTo(const std::wstring& path) const;
+  bool SaveSettingsTo(const std::wstring& path) const;
   void SaveMonitorRulesTo(const std::wstring& path) const;
 
   static constexpr const wchar_t* kAutoStartRegistrySubkey =

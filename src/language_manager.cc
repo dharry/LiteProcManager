@@ -379,6 +379,17 @@ UINT StringIdToResourceId(StringId id) {
     case StringId::kPerfMenuGraphLogical: return IDS_PERF_MENU_GRAPH_LOGICAL;
     case StringId::kPerfMenuGraphOverall: return IDS_PERF_MENU_GRAPH_OVERALL;
     case StringId::kPerfNoNetworkAdapters: return IDS_PERF_NO_NETWORK_ADAPTERS;
+    case StringId::kSavedFilters: return IDS_SAVED_FILTERS;
+    case StringId::kSaveFilter: return IDS_SAVE_FILTER;
+    case StringId::kManageFilters: return IDS_MANAGE_FILTERS;
+    case StringId::kFilterName: return IDS_FILTER_NAME;
+    case StringId::kRenameFilter: return IDS_RENAME_FILTER;
+    case StringId::kOverwriteFilter: return IDS_OVERWRITE_FILTER;
+    case StringId::kDuplicateFilter: return IDS_DUPLICATE_FILTER;
+    case StringId::kDeleteFilter: return IDS_DELETE_FILTER;
+    case StringId::kHiddenFilterSort: return IDS_HIDDEN_FILTER_SORT;
+    case StringId::kFilterSummary: return IDS_FILTER_SUMMARY;
+    case StringId::kFilterSaveFailed: return IDS_FILTER_SAVE_FAILED;
     case StringId::kWindowPicker: return IDS_WINDOW_PICKER;
     case StringId::kPickedProcessUnavailable: return IDS_PICKED_PROCESS_UNAVAILABLE;
     case StringId::kSearchPlaceholderService: return IDS_SEARCH_PLACEHOLDER_SERVICE;

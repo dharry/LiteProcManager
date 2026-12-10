@@ -66,6 +66,15 @@
 #define IDC_LISTVIEW                    303
 #define IDC_TREEVIEW                    304
 #define IDC_STATUSBAR                   305
+#define IDC_SAVED_FILTERS               333
+#define IDD_FILTER_NAME                 2007
+#define IDD_FILTER_MANAGER              2008
+#define IDC_PRESET_NAME                 7110
+#define IDC_PRESET_NAME_LABEL           7111
+#define IDC_PRESET_SUMMARY              7112
+#define IDC_PRESET_LIST                 7113
+#define IDC_PRESET_RENAME               7114
+#define IDC_PRESET_DELETE               7115
 #define IDC_WINDOW_PICKER               319
 #define IDC_BTN_TREE                    306
 #define IDC_BTN_COLUMNS                 307
@@ -532,6 +541,17 @@
 #define IDS_PERF_MENU_GRAPH_LOGICAL     10396
 #define IDS_PERF_MENU_GRAPH_OVERALL     10397
 #define IDS_PERF_NO_NETWORK_ADAPTERS    10398
+#define IDS_SAVED_FILTERS               10402
+#define IDS_SAVE_FILTER                 10403
+#define IDS_MANAGE_FILTERS              10404
+#define IDS_FILTER_NAME                 10405
+#define IDS_RENAME_FILTER               10406
+#define IDS_OVERWRITE_FILTER            10407
+#define IDS_DUPLICATE_FILTER            10408
+#define IDS_DELETE_FILTER               10409
+#define IDS_HIDDEN_FILTER_SORT          10410
+#define IDS_FILTER_SUMMARY              10411
+#define IDS_FILTER_SAVE_FAILED          10412
 #define IDS_WINDOW_PICKER               10400
 #define IDS_PICKED_PROCESS_UNAVAILABLE  10401
 #define IDS_SEARCH_PLACEHOLDER_SERVICE  10399
@@ -539,9 +559,9 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NO_MFC                     1
-#define _APS_NEXT_RESOURCE_VALUE        2007
+#define _APS_NEXT_RESOURCE_VALUE        2009
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         7104
+#define _APS_NEXT_CONTROL_VALUE         7116
 #define _APS_NEXT_SYMED_VALUE           102
 #endif
 #endif

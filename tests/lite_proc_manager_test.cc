@@ -1627,6 +1627,36 @@ TEST_CLASS(AuditFixRegressionTests) {
     }
   }
 
+  TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
+    const std::wstring path = L"test_saved_filters.json";
+    AppSettings settings;
+    SavedProcessFilter memory;
+    memory.name = L"メモリ & CPU";
+    memory.query = L"chrome";
+    memory.column = ProcessColumnId::kWorkingSet;
+    memory.op = ComparisonOperator::kLessThan;
+    memory.value = L"0.50";
+    memory.sort_column = ProcessColumnId::kCpu;
+    memory.ascending = false;
+    SavedProcessFilter search;
+    search.name = L"Search only";
+    search.query = L"worker";
+    settings.saved_filters = {memory, search};
+    Assert::IsTrue(settings.SaveSettingsTo(path));
+    auto loaded = AppSettings::LoadFrom(path, L"");
+    DeleteFileW(path.c_str());
+    Assert::AreEqual(2ULL, loaded.saved_filters.size());
+    const auto& first = loaded.saved_filters[0];
+    Assert::AreEqual(memory.name, first.name);
+    Assert::AreEqual(memory.query, first.query);
+    Assert::IsTrue(memory.column == first.column && memory.op == first.op);
+    Assert::AreEqual(memory.value, first.value);
+    Assert::IsTrue(memory.sort_column == first.sort_column);
+    Assert::IsFalse(first.ascending);
+    Assert::IsTrue(loaded.saved_filters[1].value.empty());
+    Assert::IsFalse(loaded.saved_filters[1].sort_column.has_value());
+  }
+
   TEST_METHOD(AppSettings_ShouldPersistContainsOperatorInJapaneseLocale) {
     LanguageManager::SetLanguage(AppLanguage::kJapanese);
     std::wstring test_settings = L"test_ja_contains_settings.json";
@@ -1667,6 +1697,7 @@ TEST_CLASS(AuditFixRegressionTests) {
       out.write(legacy_json, strlen(legacy_json));
     }
     AppSettings legacy_loaded = AppSettings::LoadFrom(test_settings, test_rules);
+    Assert::IsTrue(legacy_loaded.saved_filters.empty());
     Assert::IsTrue(legacy_loaded.display_filter_condition.op == ComparisonOperator::kContains);
 
     DeleteFileW(test_settings.c_str());

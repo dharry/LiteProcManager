@@ -92,10 +92,13 @@ class MainWindow {
   void RefreshData();
   void UpdateStatusLabels();
   void ApplyConditionFilter();
-  void OnFilterConditionChanged();
+  void OnFilterConditionChanged(bool refresh_snapshot = false);
+  void ShowSavedFiltersMenu();
+  SavedProcessFilter CaptureFilter() const;
+  void ApplySavedFilter(const SavedProcessFilter& filter);
   void ScheduleFilterSettingsSave();
   void FlushPendingFilterSettingsSave();
-  void SaveSettingsPreservingPendingTheme() const;
+  bool SaveSettingsPreservingPendingTheme() const;
   void ApplyFilterAndDisplay();
   void UpdateListView(const ProcessListViewState* preserved_state = nullptr);
   void UpdateTreeView(const ProcessTreeViewState* preserved_state = nullptr);
@@ -193,6 +196,8 @@ class MainWindow {
   HWND filter_col_combo_{nullptr};
   HWND filter_op_combo_{nullptr};
   HWND filter_val_edit_{nullptr};
+  HWND saved_filters_btn_{nullptr};
+  bool restoring_filter_{false};
   HWND filter_clear_btn_{nullptr};
 
   // Tab & Views

@@ -128,6 +128,28 @@ BEGIN
     PUSHBUTTON      "キャンセル",IDCANCEL,148,48,50,14
 END
 
+IDD_FILTER_NAME DIALOGEX 0, 0, 265, 123
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "MS Shell Dlg"
+BEGIN
+    LTEXT           "",IDC_PRESET_NAME_LABEL,10,8,245,10
+    EDITTEXT        IDC_PRESET_NAME,10,21,245,14,ES_AUTOHSCROLL
+    EDITTEXT        IDC_PRESET_SUMMARY,10,43,245,52,ES_MULTILINE | ES_READONLY | WS_VSCROLL
+    DEFPUSHBUTTON   "",IDOK,142,101,54,15
+    PUSHBUTTON      "",IDCANCEL,201,101,54,15
+END
+
+IDD_FILTER_MANAGER DIALOGEX 0, 0, 265, 143
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "MS Shell Dlg"
+BEGIN
+    LISTBOX         IDC_PRESET_LIST,10,10,175,102,LBS_NOTIFY | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "",IDC_PRESET_RENAME,191,10,64,16
+    PUSHBUTTON      "",IDC_PRESET_DELETE,191,30,64,16
+    DEFPUSHBUTTON   "",IDOK,142,119,54,16
+    PUSHBUTTON      "",IDCANCEL,201,119,54,16
+END
+
 IDD_ABOUT_DIALOG DIALOGEX 0, 0, 300, 150
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "バージョン情報"
@@ -583,6 +605,17 @@ BEGIN
     IDS_PERF_MENU_GRAPH_LOGICAL    "論理プロセッサ(&L)"
     IDS_PERF_MENU_GRAPH_OVERALL    "全体の使用率(&O)"
     IDS_PERF_NO_NETWORK_ADAPTERS   "アクティブなネットワーク アダプターがありません"
+    IDS_SAVED_FILTERS             "保存済み ▾"
+    IDS_SAVE_FILTER               "現在の条件を保存…"
+    IDS_MANAGE_FILTERS            "保存済みフィルターの管理…"
+    IDS_FILTER_NAME               "フィルター名"
+    IDS_RENAME_FILTER             "名前の変更"
+    IDS_OVERWRITE_FILTER          "同じ名前のフィルターを上書きしますか？"
+    IDS_DUPLICATE_FILTER          "この名前は既に使われています。"
+    IDS_DELETE_FILTER             "選択したフィルターを削除しますか？"
+    IDS_HIDDEN_FILTER_SORT        "非表示の列のため、並べ替えをスキップしました。"
+    IDS_FILTER_SUMMARY            "検索語：%ls\r\n列条件：%ls\r\n並べ替え：%ls"
+    IDS_FILTER_SAVE_FAILED        "設定ファイルにフィルターを保存できませんでした。"
     IDS_WINDOW_PICKER              "対象ウィンドウまでドラッグしてプロセスを選択 (Esc でキャンセル)"
     IDS_PICKED_PROCESS_UNAVAILABLE "PID %lu を一覧に表示できません。対象が終了したか、絞り込みで非表示になっています。"
     IDS_SEARCH_PLACEHOLDER_SERVICE " 🔍 サービス名・表示名・説明で検索..."
@@ -942,6 +975,17 @@ BEGIN
     IDS_PERF_MENU_GRAPH_LOGICAL    "&Logical processors"
     IDS_PERF_MENU_GRAPH_OVERALL    "&Overall utilization"
     IDS_PERF_NO_NETWORK_ADAPTERS   "No active network adapters"
+    IDS_SAVED_FILTERS             "Saved ▾"
+    IDS_SAVE_FILTER               "Save current filter…"
+    IDS_MANAGE_FILTERS            "Manage saved filters…"
+    IDS_FILTER_NAME               "Filter name"
+    IDS_RENAME_FILTER             "Rename"
+    IDS_OVERWRITE_FILTER          "Overwrite the filter with this name?"
+    IDS_DUPLICATE_FILTER          "This name is already in use."
+    IDS_DELETE_FILTER             "Delete the selected filter?"
+    IDS_HIDDEN_FILTER_SORT        "The sort column is hidden. Sorting was skipped."
+    IDS_FILTER_SUMMARY            "Search: %ls\r\nCondition: %ls\r\nSort: %ls"
+    IDS_FILTER_SAVE_FAILED        "Could not save the filters to the settings file."
     IDS_WINDOW_PICKER              "Drag to a window to select its process (Esc to cancel)"
     IDS_PICKED_PROCESS_UNAVAILABLE "PID %lu is unavailable in the process view. The process may have exited or been filtered out."
     IDS_SEARCH_PLACEHOLDER_SERVICE " 🔍 Search service name, display name, description..."

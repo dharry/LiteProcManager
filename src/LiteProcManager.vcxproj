@@ -108,6 +108,7 @@
     <ClInclude Include="..\include\monitor_rule.h" />
     <ClInclude Include="..\include\monitor_service.h" />
     <ClInclude Include="..\include\native_types.h" />
+    <ClInclude Include="..\include\saved_filter_dialog.h" />
     <ClInclude Include="..\include\options_dialog.h" />
     <ClInclude Include="..\include\cpu_performance_collector.h" />
     <ClInclude Include="..\include\memory_network_collector.h" />
@@ -141,6 +142,7 @@
     <ClCompile Include="monitor_dialog.cc" />
     <ClCompile Include="monitor_rule.cc" />
     <ClCompile Include="monitor_service.cc" />
+    <ClCompile Include="saved_filter_dialog.cc" />
     <ClCompile Include="options_dialog.cc" />
     <ClCompile Include="cpu_performance_collector.cc" />
     <ClCompile Include="memory_network_collector.cc" />

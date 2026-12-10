@@ -22,6 +22,7 @@ set(SOURCES
     memory_network_collector.cc
     toast_window.cc
     app_settings.cc
+    saved_filter_dialog.cc
     options_dialog.cc
     language_manager.cc
     ../third_party/jsoncpp/src/jsoncpp.cpp
