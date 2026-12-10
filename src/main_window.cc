@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cwctype>
 #include <iomanip>
 #include <limits>
@@ -21,6 +22,7 @@
 #include "language_manager.h"
 #include "monitor_dialog.h"
 #include "options_dialog.h"
+#include "performance_data_service.h"
 #include "process_export.h"
 #include "resource.h"
 #include "theme_manager.h"
@@ -663,6 +665,7 @@ MainWindow::MainWindow() : settings_(AppSettings::Load()) {
 }
 
 MainWindow::~MainWindow() {
+  StopPerformanceWorker();
   StopServiceRefreshWorker();
 
   if (notify_icon_data_.cbSize > 0) {
@@ -744,13 +747,12 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   InitializeComponents();
   ApplyTheme();
   StartServiceRefreshWorker();
+  StartPerformanceWorker();
 
   ShowWindow(hwnd_, settings_.is_maximized ? SW_MAXIMIZE : cmd_show);
   UpdateWindow(hwnd_);
 
   UpdateTimerInterval();
-  SetTimer(hwnd_, IDT_PERFORMANCE_TIMER, 1000, nullptr);
-  SampleAndUpdatePerformanceView();
   RefreshData();
 
   return true;
@@ -1311,7 +1313,7 @@ void MainWindow::UpdateStatusLabels() {
   wchar_t buf[128];
 
   if (current_tab_ == MainTab::kPerformance) {
-    const auto& snap = performance_data_service_.GetSnapshot();
+    const auto& snap = *performance_snapshot_;
     const uint32_t proc_count = (snap.cpu.process_count > 0)
         ? snap.cpu.process_count
         : static_cast<uint32_t>(totals_.total_processes);
@@ -2924,6 +2926,10 @@ void MainWindow::OnTabChanged() {
   } else {
     current_tab_ = MainTab::kProcesses;
   }
+  {
+    std::lock_guard<std::mutex> lock(performance_mutex_);
+    performance_view_visible_ = current_tab_ == MainTab::kPerformance;
+  }
   InvalidateRect(tab_control_, nullptr, FALSE);
 
   RECT rc;
@@ -2935,8 +2941,7 @@ void MainWindow::OnTabChanged() {
     ApplyFilterAndDisplay();
     UpdateStatusLabels();
   } else if (current_tab_ == MainTab::kPerformance) {
-    performance_view_.UpdateSnapshot(performance_data_service_.GetSnapshot());
-    UpdateStatusLabels();
+    UpdatePerformanceView();
   } else {
     if (all_services_.empty()) {
       RefreshServicesData();
@@ -2970,12 +2975,49 @@ void MainWindow::UpdateTabControlStates() {
   }
 }
 
-void MainWindow::SampleAndUpdatePerformanceView() {
-  const auto& snapshot = performance_data_service_.Sample();
-  if (current_tab_ == MainTab::kPerformance) {
-    performance_view_.UpdateSnapshot(snapshot);
-    UpdateStatusLabels();
+void MainWindow::StartPerformanceWorker() {
+  performance_thread_ = std::thread(&MainWindow::PerformanceWorker, this, hwnd_);
+}
+
+void MainWindow::StopPerformanceWorker() {
+  {
+    std::lock_guard<std::mutex> lock(performance_mutex_);
+    performance_stopping_ = true;
   }
+  performance_cv_.notify_one();
+  if (performance_thread_.joinable()) {
+    performance_thread_.join();
+  }
+}
+
+void MainWindow::PerformanceWorker(HWND target) {
+  PerformanceDataService collector;
+  std::unique_lock<std::mutex> lock(performance_mutex_);
+  while (!performance_stopping_) {
+    const auto next_sample = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    lock.unlock();
+    auto snapshot = std::make_shared<const PerformanceSnapshot>(collector.Sample());
+    lock.lock();
+
+    if (performance_stopping_) return;
+    latest_performance_snapshot_ = std::move(snapshot);
+    if (performance_view_visible_ && !performance_notification_pending_) {
+      performance_notification_pending_ =
+          PostMessageW(target, WM_APP_PERFORMANCE_SNAPSHOT_READY, 0, 0) != FALSE;
+    }
+    performance_cv_.wait_until(lock, next_sample, [this] { return performance_stopping_; });
+  }
+}
+
+void MainWindow::UpdatePerformanceView() {
+  {
+    std::lock_guard<std::mutex> lock(performance_mutex_);
+    if (latest_performance_snapshot_) {
+      performance_snapshot_ = latest_performance_snapshot_;
+    }
+  }
+  performance_view_.UpdateSnapshot(performance_snapshot_);
+  UpdateStatusLabels();
 }
 
 PerformanceStrings MainWindow::BuildPerformanceStrings() const {
@@ -3564,10 +3606,20 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       return 0;
     }
 
+    case WM_APP_PERFORMANCE_SNAPSHOT_READY: {
+      {
+        std::lock_guard<std::mutex> lock(performance_mutex_);
+        if (!performance_notification_pending_) return 0;
+        performance_notification_pending_ = false;
+      }
+      if (current_tab_ == MainTab::kPerformance) {
+        UpdatePerformanceView();
+      }
+      return 0;
+    }
+
     case WM_TIMER: {
-      if (wparam == IDT_PERFORMANCE_TIMER) {
-        SampleAndUpdatePerformanceView();
-      } else if (wparam == IDT_REFRESH_TIMER) {
+      if (wparam == IDT_REFRESH_TIMER) {
         RefreshData();
       } else if (wparam == IDT_SEARCH_DEBOUNCE_TIMER) {
         KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
@@ -4091,13 +4143,13 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
 
     case WM_DESTROY: {
       FlushPendingFilterSettingsSave();
+      StopPerformanceWorker();
       StopServiceRefreshWorker();
       HWND header = ListView_GetHeader(listview_hwnd_);
       if (header) {
         RemoveWindowSubclass(header, HeaderSubclassProc, 1);
       }
       KillTimer(hwnd_, IDT_REFRESH_TIMER);
-      KillTimer(hwnd_, IDT_PERFORMANCE_TIMER);
       KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
       KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
       performance_view_.Destroy();

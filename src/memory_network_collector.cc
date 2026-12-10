@@ -41,13 +41,6 @@ struct MibIfTable2Deleter {
 
 using UniqueMibIfTable2 = std::unique_ptr<MIB_IF_TABLE2, MibIfTable2Deleter>;
 
-struct AdapterAddressMetadata {
-  std::wstring friendly_name;
-  std::wstring description;
-  std::wstring ipv4_address;
-  std::wstring ipv6_address;
-};
-
 std::wstring FormatIpAddress(const SOCKET_ADDRESS& socket_address,
                              bool* is_link_local_v6) {
   if (is_link_local_v6 != nullptr) {
@@ -89,8 +82,11 @@ std::wstring FormatIpAddress(const SOCKET_ADDRESS& socket_address,
   return {};
 }
 
-std::unordered_map<uint64_t, AdapterAddressMetadata> QueryAdapterMetadata() {
-  std::unordered_map<uint64_t, AdapterAddressMetadata> metadata_by_luid;
+}  // namespace
+
+std::optional<NetworkPerformanceCollector::AdapterMetadataMap>
+NetworkPerformanceCollector::QueryAdapterMetadata() {
+  AdapterMetadataMap metadata_by_luid;
 
   ULONG buffer_size = 16384;
   std::vector<uint8_t> buffer(buffer_size);
@@ -111,9 +107,8 @@ std::unordered_map<uint64_t, AdapterAddressMetadata> QueryAdapterMetadata() {
     break;
   }
 
-  if (result != ERROR_SUCCESS) {
-    return metadata_by_luid;
-  }
+  if (result == ERROR_NO_DATA) return metadata_by_luid;
+  if (result != ERROR_SUCCESS) return std::nullopt;
 
   const auto* current =
       reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(buffer.data());
@@ -155,8 +150,6 @@ std::unordered_map<uint64_t, AdapterAddressMetadata> QueryAdapterMetadata() {
 
   return metadata_by_luid;
 }
-
-}  // namespace
 
 MemorySample MemoryPerformanceCollector::Sample() const {
   uint64_t total_physical_bytes = 0;
@@ -235,16 +228,21 @@ MemorySample MemoryPerformanceCollector::ComputeMemorySample(
   return sample;
 }
 
-std::vector<NetworkAdapterSample> NetworkPerformanceCollector::Sample() {
+std::optional<std::vector<NetworkAdapterSample>> NetworkPerformanceCollector::Sample() {
   PMIB_IF_TABLE2 raw_table = nullptr;
   const DWORD table_status = GetIfTable2(&raw_table);
   UniqueMibIfTable2 table(raw_table);
   if (table_status != NO_ERROR || !table) {
-    return {};
+    return std::nullopt;
   }
 
-  const auto metadata_by_luid = QueryAdapterMetadata();
   const auto now = std::chrono::steady_clock::now();
+  if (!next_metadata_refresh_ || now >= *next_metadata_refresh_) {
+    if (auto metadata = QueryAdapterMetadata()) {
+      metadata_by_luid_ = std::move(*metadata);
+    }
+    next_metadata_refresh_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  }
 
   std::vector<NetworkAdapterSample> samples;
   std::unordered_map<uint64_t, AdapterByteCounters> next_counters;
@@ -282,8 +280,8 @@ std::vector<NetworkAdapterSample> NetworkPerformanceCollector::Sample() {
       adapter.link_speed_bps = row.ReceiveLinkSpeed;
     }
 
-    const auto meta_it = metadata_by_luid.find(adapter.luid_value);
-    if (meta_it != metadata_by_luid.end()) {
+    const auto meta_it = metadata_by_luid_.find(adapter.luid_value);
+    if (meta_it != metadata_by_luid_.end()) {
       adapter.friendly_name = meta_it->second.friendly_name;
       adapter.description = meta_it->second.description;
       adapter.ipv4_address = meta_it->second.ipv4_address;

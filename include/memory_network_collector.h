@@ -5,6 +5,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -31,7 +33,8 @@ class MemoryPerformanceCollector {
 // Collects per-adapter network metadata and send/receive throughput.
 class NetworkPerformanceCollector {
  public:
-  std::vector<NetworkAdapterSample> Sample();
+  // An empty vector means enumeration succeeded without supported adapters.
+  std::optional<std::vector<NetworkAdapterSample>> Sample();
 
   static double ComputeThroughputBps(uint64_t prev_bytes,
                                      uint64_t cur_bytes,
@@ -44,7 +47,19 @@ class NetworkPerformanceCollector {
     std::chrono::steady_clock::time_point timestamp{};
   };
 
+  struct AdapterAddressMetadata {
+    std::wstring friendly_name;
+    std::wstring description;
+    std::wstring ipv4_address;
+    std::wstring ipv6_address;
+  };
+
+  using AdapterMetadataMap = std::unordered_map<uint64_t, AdapterAddressMetadata>;
+  static std::optional<AdapterMetadataMap> QueryAdapterMetadata();
+
   std::unordered_map<uint64_t, AdapterByteCounters> prev_counters_;
+  AdapterMetadataMap metadata_by_luid_;
+  std::optional<std::chrono::steady_clock::time_point> next_metadata_refresh_;
 };
 
 }  // namespace lite_proc_manager

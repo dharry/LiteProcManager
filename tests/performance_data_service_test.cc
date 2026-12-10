@@ -61,6 +61,37 @@ TEST_CLASS(PerformanceDataServiceTests) {
     Assert::AreEqual(6800.0, histories[0].recv_bps_history.Latest(), 0.001);
   }
 
+  TEST_METHOD(UpdateNetworkSample_ShouldKeepLastGoodDataOnFailure) {
+    PerformanceSnapshot snapshot;
+    NetworkAdapterSample adapter;
+    adapter.luid_value = 1001;
+    adapter.recv_bps = 1500.0;
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{adapter}, snapshot);
+    Assert::IsTrue(snapshot.network_sample_available);
+
+    PerformanceDataService::UpdateNetworkSample(std::nullopt, snapshot);
+    Assert::IsFalse(snapshot.network_sample_available);
+    Assert::AreEqual(static_cast<size_t>(1), snapshot.network_adapters.size());
+    Assert::AreEqual(adapter.luid_value, snapshot.network_adapters.front().luid_value);
+    Assert::AreEqual(static_cast<size_t>(1),
+                     snapshot.network_histories.front().recv_bps_history.Size());
+
+    adapter.recv_bps = 3200.0;
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{adapter}, snapshot);
+    Assert::IsTrue(snapshot.network_sample_available);
+    const auto& recovered = snapshot.network_histories.front().recv_bps_history;
+    Assert::AreEqual(static_cast<size_t>(2), recovered.Size());
+    Assert::AreEqual(3200.0, recovered.Latest());
+
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{}, snapshot);
+    Assert::IsTrue(snapshot.network_sample_available);
+    Assert::IsTrue(snapshot.network_adapters.empty());
+    Assert::IsTrue(snapshot.network_histories.empty());
+  }
+
   TEST_METHOD(BuildCpuGraphSeries_ShouldPlaceSamplesByAgeAndLeaveGaps) {
     using namespace std::chrono;
     RingBuffer<steady_clock::time_point, 60> times;

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "performance_data_service.h"
@@ -317,15 +318,15 @@ void PerformanceView::Destroy() {
   DeleteFonts();
 }
 
-void PerformanceView::UpdateSnapshot(const PerformanceSnapshot& snapshot) {
-  snapshot_ = snapshot;
+void PerformanceView::UpdateSnapshot(std::shared_ptr<const PerformanceSnapshot> snapshot) {
+  snapshot_ = std::move(snapshot);
 
   if (selected_type_ == PerformanceResourceType::kNetwork) {
-    if (snapshot_.network_adapters.empty()) {
+    if (snapshot_->network_adapters.empty()) {
       selected_type_ = PerformanceResourceType::kCpu;
       selected_network_luid_ = 0;
     } else if (!GetSelectedNetworkAdapter()) {
-      selected_network_luid_ = snapshot_.network_adapters.front().luid_value;
+      selected_network_luid_ = snapshot_->network_adapters.front().luid_value;
     }
   }
 
@@ -606,18 +607,18 @@ void PerformanceView::InvalidateView() {
 }
 
 int PerformanceView::GetCardCount() const {
-  return 2 + static_cast<int>(snapshot_.network_adapters.size());
+  return 2 + static_cast<int>(snapshot_->network_adapters.size());
 }
 
 int PerformanceView::GetSelectedCardIndex() const {
   if (selected_type_ == PerformanceResourceType::kCpu) return 0;
   if (selected_type_ == PerformanceResourceType::kMemory) return 1;
-  for (size_t i = 0; i < snapshot_.network_adapters.size(); ++i) {
-    if (snapshot_.network_adapters[i].luid_value == selected_network_luid_) {
+  for (size_t i = 0; i < snapshot_->network_adapters.size(); ++i) {
+    if (snapshot_->network_adapters[i].luid_value == selected_network_luid_) {
       return 2 + static_cast<int>(i);
     }
   }
-  return snapshot_.network_adapters.empty() ? 0 : 2;
+  return snapshot_->network_adapters.empty() ? 0 : 2;
 }
 
 int PerformanceView::GetMaxSidebarScrollY(int client_height) const {
@@ -676,9 +677,9 @@ void PerformanceView::SelectCard(int card_index) {
 
   const int adapter_idx = card_index - 2;
   if (adapter_idx >= 0 &&
-      static_cast<size_t>(adapter_idx) < snapshot_.network_adapters.size()) {
+      static_cast<size_t>(adapter_idx) < snapshot_->network_adapters.size()) {
     const uint64_t next_luid =
-        snapshot_.network_adapters[static_cast<size_t>(adapter_idx)].luid_value;
+        snapshot_->network_adapters[static_cast<size_t>(adapter_idx)].luid_value;
     if (selected_type_ == PerformanceResourceType::kNetwork &&
         selected_network_luid_ == next_luid) {
       return;
@@ -690,18 +691,18 @@ void PerformanceView::SelectCard(int card_index) {
 }
 
 const NetworkAdapterSample* PerformanceView::GetSelectedNetworkAdapter() const {
-  if (snapshot_.network_adapters.empty()) return nullptr;
-  for (const auto& adapter : snapshot_.network_adapters) {
+  if (snapshot_->network_adapters.empty()) return nullptr;
+  for (const auto& adapter : snapshot_->network_adapters) {
     if (adapter.luid_value == selected_network_luid_) {
       return &adapter;
     }
   }
-  return &snapshot_.network_adapters.front();
+  return nullptr;
 }
 
 const NetworkAdapterHistory* PerformanceView::FindNetworkHistory(
     uint64_t luid_value) const {
-  for (const auto& history : snapshot_.network_histories) {
+  for (const auto& history : snapshot_->network_histories) {
     if (history.luid_value == luid_value) {
       return &history;
     }
@@ -834,40 +835,40 @@ void PerformanceView::PaintSidebarCard(HDC hdc, const RECT& card_rc,
   if (card_index == 0) {
     const GraphStyle style = PerformanceGraphRenderer::GetCpuStyle(theme_);
     const size_t n =
-        snapshot_.cpu_overall_history.CopyTo(spark_buf.data(), spark_buf.size());
+        snapshot_->cpu_overall_history.CopyTo(spark_buf.data(), spark_buf.size());
     PerformanceGraphRenderer::DrawMiniSparkline(
         hdc, spark_rc, spark_buf.data(), n,
-        snapshot_.cpu_overall_history.Capacity(), 100.0, style);
+        snapshot_->cpu_overall_history.Capacity(), 100.0, style);
 
     title = strings_.cpu_title;
-    const int pct = FormatRoundedPercent(snapshot_.cpu.overall_usage_percent);
+    const int pct = FormatRoundedPercent(snapshot_->cpu.overall_usage_percent);
     subtitle = std::to_wstring(pct) + L"%";
-    if (snapshot_.cpu.current_speed_mhz > 0) {
+    if (snapshot_->cpu.current_speed_mhz > 0) {
       subtitle +=
           L"  " +
           PerformanceFormatter::FormatFrequencyGHz(
-              snapshot_.cpu.current_speed_mhz);
+              snapshot_->cpu.current_speed_mhz);
     }
   } else if (card_index == 1) {
     const GraphStyle style = PerformanceGraphRenderer::GetMemoryStyle(theme_);
     const size_t n =
-        snapshot_.memory_usage_history.CopyTo(spark_buf.data(), spark_buf.size());
+        snapshot_->memory_usage_history.CopyTo(spark_buf.data(), spark_buf.size());
     PerformanceGraphRenderer::DrawMiniSparkline(
         hdc, spark_rc, spark_buf.data(), n,
-        snapshot_.memory_usage_history.Capacity(), 100.0, style);
+        snapshot_->memory_usage_history.Capacity(), 100.0, style);
 
     title = strings_.memory_title;
-    const int pct = FormatRoundedPercent(snapshot_.memory.usage_percent);
+    const int pct = FormatRoundedPercent(snapshot_->memory.usage_percent);
     subtitle =
-        PerformanceFormatter::FormatMemoryGB(snapshot_.memory.in_use_bytes) +
+        PerformanceFormatter::FormatMemoryGB(snapshot_->memory.in_use_bytes) +
         L" / " +
         PerformanceFormatter::FormatMemoryGB(
-            snapshot_.memory.total_physical_bytes) +
+            snapshot_->memory.total_physical_bytes) +
         L" (" + std::to_wstring(pct) + L"%)";
   } else {
     const size_t adapter_idx = static_cast<size_t>(card_index - 2);
-    if (adapter_idx < snapshot_.network_adapters.size()) {
-      const auto& adapter = snapshot_.network_adapters[adapter_idx];
+    if (adapter_idx < snapshot_->network_adapters.size()) {
+      const auto& adapter = snapshot_->network_adapters[adapter_idx];
       const GraphStyle style =
           PerformanceGraphRenderer::GetNetworkStyle(theme_);
       const NetworkAdapterHistory* hist = FindNetworkHistory(adapter.luid_value);
@@ -893,10 +894,14 @@ void PerformanceView::PaintSidebarCard(HDC hdc, const RECT& card_rc,
 
       title = adapter.friendly_name.empty() ? strings_.network_fallback_title
                                             : adapter.friendly_name;
-      subtitle = strings_.send + L": " +
-                 PerformanceFormatter::FormatBitrate(adapter.send_bps) +
-                 L"  " + strings_.receive + L": " +
-                 PerformanceFormatter::FormatBitrate(adapter.recv_bps);
+      if (snapshot_->network_sample_available) {
+        subtitle = strings_.send + L": " +
+                   PerformanceFormatter::FormatBitrate(adapter.send_bps) +
+                   L"  " + strings_.receive + L": " +
+                   PerformanceFormatter::FormatBitrate(adapter.recv_bps);
+      } else {
+        subtitle = strings_.not_applicable;
+      }
     }
   }
 
@@ -1044,7 +1049,7 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
 
   int body_top = content_rc.top;
   PaintDetailHeader(hdc, content_rc, strings_.cpu_title,
-                    snapshot_.cpu_static.brand_name,
+                    snapshot_->cpu_static.brand_name,
                     strings_.graph_60s_cpu_pct, L"100%", &body_top);
 
   const int content_w = static_cast<int>(content_rc.right - content_rc.left);
@@ -1061,8 +1066,8 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
   if (graph_rc.bottom - graph_rc.top > 12 &&
       graph_rc.right - graph_rc.left > 12) {
     if (cpu_graph_mode_ == CpuGraphMode::kLogicalProcessors &&
-        !snapshot_.cpu_core_histories.empty()) {
-      const size_t core_count = snapshot_.cpu_core_histories.size();
+        !snapshot_->cpu_core_histories.empty()) {
+      const size_t core_count = snapshot_->cpu_core_histories.size();
       const CpuGridLayout grid =
           PerformanceFormatter::ComputeCpuGridLayout(core_count);
       const int rows = std::max(1, grid.rows);
@@ -1082,9 +1087,9 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
           const int y = static_cast<int>(graph_rc.top) +
                         r * (cell_h + kCoreGridGap);
           const RECT cell_rc{x, y, x + cell_w, y + cell_h};
-          const auto& core_hist = snapshot_.cpu_core_histories[i];
+          const auto& core_hist = snapshot_->cpu_core_histories[i];
           const auto graph = PerformanceDataService::BuildCpuGraphSeries(
-              core_hist, snapshot_.cpu_sample_times);
+              core_hist, snapshot_->cpu_sample_times);
           PerformanceGraphRenderer::DrawTimeSeriesGraph(
               hdc, cell_rc, graph.data(), graph.size(), graph.size(), 100.0,
               cpu_style);
@@ -1092,7 +1097,7 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
       }
     } else {
       const auto graph = PerformanceDataService::BuildCpuGraphSeries(
-          snapshot_.cpu_overall_history, snapshot_.cpu_sample_times);
+          snapshot_->cpu_overall_history, snapshot_->cpu_sample_times);
       PerformanceGraphRenderer::DrawTimeSeriesGraph(
           hdc, graph_rc, graph.data(), graph.size(), graph.size(), 100.0,
           cpu_style);
@@ -1109,23 +1114,23 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
   const RECT kpi_rc{content_rc.left, stats_top, content_rc.left + kpi_w,
                     content_rc.bottom};
 
-  const int cpu_pct = FormatRoundedPercent(snapshot_.cpu.overall_usage_percent);
+  const int cpu_pct = FormatRoundedPercent(snapshot_->cpu.overall_usage_percent);
   const std::vector<KpiItem> kpis{
       {strings_.utilization, std::to_wstring(cpu_pct) + L"%"},
       {strings_.speed,
        PerformanceFormatter::FormatFrequencyGHz(
-           snapshot_.cpu.current_speed_mhz)},
+           snapshot_->cpu.current_speed_mhz)},
       {strings_.processes,
        PerformanceFormatter::FormatIntegerWithCommas(
-           snapshot_.cpu.process_count)},
+           snapshot_->cpu.process_count)},
       {strings_.threads,
        PerformanceFormatter::FormatIntegerWithCommas(
-           snapshot_.cpu.thread_count)},
+           snapshot_->cpu.thread_count)},
       {strings_.handles,
        PerformanceFormatter::FormatIntegerWithCommas(
-           snapshot_.cpu.handle_count)},
+           snapshot_->cpu.handle_count)},
       {strings_.uptime,
-       PerformanceFormatter::FormatUptime(snapshot_.cpu.uptime_ms)},
+       PerformanceFormatter::FormatUptime(snapshot_->cpu.uptime_ms)},
   };
   DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, palette.text_secondary,
               palette.text_primary, kpis);
@@ -1136,27 +1141,27 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
     const std::vector<AttrItem> attrs{
         {strings_.base_speed,
          PerformanceFormatter::FormatFrequencyGHz(
-             snapshot_.cpu_static.base_speed_mhz)},
+             snapshot_->cpu_static.base_speed_mhz)},
         {strings_.sockets,
          PerformanceFormatter::FormatIntegerWithCommas(
-             snapshot_.cpu_static.socket_count)},
+             snapshot_->cpu_static.socket_count)},
         {strings_.cores,
          PerformanceFormatter::FormatIntegerWithCommas(
-             snapshot_.cpu_static.physical_core_count)},
+             snapshot_->cpu_static.physical_core_count)},
         {strings_.logical_processors,
          PerformanceFormatter::FormatIntegerWithCommas(
-             snapshot_.cpu_static.logical_processor_count)},
+             snapshot_->cpu_static.logical_processor_count)},
         {strings_.virtual_machine,
-         snapshot_.cpu_static.is_virtual_machine ? strings_.yes : strings_.no},
+         snapshot_->cpu_static.is_virtual_machine ? strings_.yes : strings_.no},
         {strings_.l1_cache,
          PerformanceFormatter::FormatCacheSize(
-             snapshot_.cpu_static.l1_cache_bytes, strings_.not_applicable)},
+             snapshot_->cpu_static.l1_cache_bytes, strings_.not_applicable)},
         {strings_.l2_cache,
          PerformanceFormatter::FormatCacheSize(
-             snapshot_.cpu_static.l2_cache_bytes, strings_.not_applicable)},
+             snapshot_->cpu_static.l2_cache_bytes, strings_.not_applicable)},
         {strings_.l3_cache,
          PerformanceFormatter::FormatCacheSize(
-             snapshot_.cpu_static.l3_cache_bytes, strings_.not_applicable)},
+             snapshot_->cpu_static.l3_cache_bytes, strings_.not_applicable)},
     };
     DrawAttributeList(hdc, attr_rc, small_font_, palette.text_secondary,
                       palette.text_primary, attrs);
@@ -1166,7 +1171,7 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
 void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
   const auto& palette = ThemeManager::GetPalette(theme_);
   const GraphStyle mem_style = PerformanceGraphRenderer::GetMemoryStyle(theme_);
-  const auto& mem = snapshot_.memory;
+  const auto& mem = snapshot_->memory;
 
   const std::wstring total_str =
       (mem.total_physical_bytes > 0)
@@ -1199,10 +1204,10 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
       graph_rc.right - graph_rc.left > 12) {
     std::array<double, 60> buf{};
     const size_t n =
-        snapshot_.memory_usage_history.CopyTo(buf.data(), buf.size());
+        snapshot_->memory_usage_history.CopyTo(buf.data(), buf.size());
     PerformanceGraphRenderer::DrawTimeSeriesGraph(
         hdc, graph_rc, buf.data(), n,
-        snapshot_.memory_usage_history.Capacity(), 100.0, mem_style);
+        snapshot_->memory_usage_history.Capacity(), 100.0, mem_style);
   }
 
   const int comp_label_top = graph_bottom + kCompGapTop;
@@ -1338,9 +1343,13 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
                     std::min<LONG>(content_rc.bottom, stats_top + 64)};
 
   const std::vector<KpiItem> kpis{
-      {strings_.send, PerformanceFormatter::FormatBitrate(adapter->send_bps),
+      {strings_.send, snapshot_->network_sample_available
+                          ? PerformanceFormatter::FormatBitrate(adapter->send_bps)
+                          : strings_.not_applicable,
        true, net_style.secondary_line, true},
-      {strings_.receive, PerformanceFormatter::FormatBitrate(adapter->recv_bps),
+      {strings_.receive, snapshot_->network_sample_available
+                             ? PerformanceFormatter::FormatBitrate(adapter->recv_bps)
+                             : strings_.not_applicable,
        true, net_style.primary_line, false},
   };
   DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, palette.text_secondary,

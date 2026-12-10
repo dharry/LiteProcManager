@@ -131,7 +131,8 @@ TEST_CLASS(MemoryNetworkCollectorTests) {
   TEST_METHOD(NetworkCollector_LiveSampleSmokeTest) {
     NetworkPerformanceCollector collector;
     const auto first = collector.Sample();
-    for (const auto& adapter : first) {
+    Assert::IsTrue(first.has_value());
+    for (const auto& adapter : *first) {
       Assert::AreEqual(0.0, adapter.recv_bps);
       Assert::AreEqual(0.0, adapter.send_bps);
       Assert::IsTrue(adapter.connection_type == L"Ethernet" ||
@@ -140,7 +141,8 @@ TEST_CLASS(MemoryNetworkCollectorTests) {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto second = collector.Sample();
-    for (const auto& adapter : second) {
+    Assert::IsTrue(second.has_value());
+    for (const auto& adapter : *second) {
       Assert::IsTrue(adapter.recv_bps >= 0.0 && std::isfinite(adapter.recv_bps));
       Assert::IsTrue(adapter.send_bps >= 0.0 && std::isfinite(adapter.send_bps));
     }

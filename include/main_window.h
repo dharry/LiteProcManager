@@ -20,7 +20,6 @@
 #include "app_settings.h"
 #include "icon_helper.h"
 #include "monitor_service.h"
-#include "performance_data_service.h"
 #include "performance_view.h"
 #include "process_item.h"
 #include "process_snapshot_service.h"
@@ -151,7 +150,10 @@ class MainWindow {
   void ShowServiceContextMenu(int x, int y);
   void GoToSelectedServiceProcess();
   void GoToProcessRelatedServices();
-  void SampleAndUpdatePerformanceView();
+  void StartPerformanceWorker();
+  void StopPerformanceWorker();
+  void PerformanceWorker(HWND target);
+  void UpdatePerformanceView();
   PerformanceStrings BuildPerformanceStrings() const;
 
   HWND hwnd_{nullptr};
@@ -196,7 +198,15 @@ class MainWindow {
   ProcessSnapshotService snapshot_service_;
   MonitorService monitor_service_;
   ServiceManagerService service_manager_service_;
-  PerformanceDataService performance_data_service_;
+  std::shared_ptr<const PerformanceSnapshot> performance_snapshot_{
+      std::make_shared<const PerformanceSnapshot>()};
+  std::shared_ptr<const PerformanceSnapshot> latest_performance_snapshot_;
+  std::mutex performance_mutex_;
+  std::condition_variable performance_cv_;
+  bool performance_stopping_{false};
+  bool performance_view_visible_{false};
+  bool performance_notification_pending_{false};
+  std::thread performance_thread_;
   IconHelper icon_helper_;
   bool is_elevated_{false};
   MainTab current_tab_{MainTab::kProcesses};
