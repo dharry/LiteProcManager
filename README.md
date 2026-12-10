@@ -87,6 +87,24 @@ LiteProcManagerはWindowsのタスクマネージャーよりそこそこ超軽�
 > build.bat
 ```
 
+### 3. AddressSanitizer でテストする
+
+Visual Studio 2026 の「C++ AddressSanitizer」コンポーネントをインストールし、リポジトリのルートで実行します。
+
+```cmd
+.\test-asan.bat
+```
+
+バッチはアプリとテスト DLL を `ASan | x64` でビルドし、x64 の VSTest で単体テストを実行します。結果は `bin\ASan\TestResults\` の TRX に、ASan がエラーを検出した場合のダンプは `bin\ASan\unit-asan.dmp` に保存されます。
+
+GUI を確認するには、起動中の LiteProcManager を終了し、Visual Studio 2026 の x64 Native Tools Command Prompt で次を実行します。
+
+```cmd
+set "ASAN_SAVE_DUMPS=%CD%\bin\ASan\gui-asan.dmp"
+bin\ASan\LiteProcManager.exe
+```
+
+自動更新中にプロセス・パフォーマンス・サービスのタブを切り替え、設定画面を開閉し、手動更新の直後に終了します。エラーが出た場合は、ダンプと同じビルドの PDB を使って解析できます。
 
 
 ## ライセンス

@@ -1,7 +1,10 @@
 <Solution>
   <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="ASan" />
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="src/LiteProcManager.vcxproj" />
-  <Project Path="tests/LiteProcManagerTests.vcxproj" />
+  <Project Path="src/LiteProcManager.vcxproj" Id="8c7f9d2e-1a3b-4c5d-9e8f-0a1b2c3d4e5f" />
+  <Project Path="tests/LiteProcManagerTests.vcxproj" Id="7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d" />
 </Solution>
