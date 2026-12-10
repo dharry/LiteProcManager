@@ -2076,22 +2076,23 @@ void MainWindow::ShowSelectedProcessProperties() {
 
 void MainWindow::SetClipboardText(const std::wstring& text) {
   if (text.empty()) return;
-  if (OpenClipboard(hwnd_)) {
-    EmptyClipboard();
-    size_t bytes = (text.length() + 1) * sizeof(wchar_t);
-    HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (hmem) {
-      void* dest = GlobalLock(hmem);
-      if (dest) {
-        memcpy(dest, text.c_str(), bytes);
-        GlobalUnlock(hmem);
-        SetClipboardData(CF_UNICODETEXT, hmem);
-      } else {
-        GlobalFree(hmem);
-      }
-    }
-    CloseClipboard();
+
+  const size_t bytes = (text.length() + 1) * sizeof(wchar_t);
+  std::unique_ptr<void, decltype(&GlobalFree)> memory(
+      GlobalAlloc(GMEM_MOVEABLE, bytes), &GlobalFree);
+  if (!memory) return;
+
+  void* destination = GlobalLock(memory.get());
+  if (!destination) return;
+  memcpy(destination, text.c_str(), bytes);
+  GlobalUnlock(memory.get());
+
+  if (!OpenClipboard(hwnd_)) return;
+  if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory.get())) {
+    // The system owns the allocation after a successful transfer.
+    memory.release();
   }
+  CloseClipboard();
 }
 
 void MainWindow::CopySelectedInfo(ProcessColumnId col_id) {
