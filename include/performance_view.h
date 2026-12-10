@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include "app_settings.h"
@@ -30,7 +31,7 @@ class PerformanceView {
   void Destroy();
   HWND Hwnd() const { return hwnd_; }
 
-  void UpdateSnapshot(const PerformanceSnapshot& snapshot);
+  void UpdateSnapshot(std::shared_ptr<const PerformanceSnapshot> snapshot);
   void SetTheme(AppTheme theme);
   void SetFonts(HFONT ui_font, const std::wstring& ui_font_name);
   void SetStrings(const PerformanceStrings& strings);
@@ -78,7 +79,8 @@ class PerformanceView {
 
   HWND hwnd_{nullptr};
   AppTheme theme_{AppTheme::kLight};
-  PerformanceSnapshot snapshot_;
+  std::shared_ptr<const PerformanceSnapshot> snapshot_{
+      std::make_shared<const PerformanceSnapshot>()};
   PerformanceStrings strings_;
   CpuGraphMode cpu_graph_mode_{CpuGraphMode::kLogicalProcessors};
 

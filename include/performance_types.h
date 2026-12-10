@@ -141,6 +141,7 @@ struct PerformanceSnapshot {
   CpuStaticInfo cpu_static;
   CpuSample cpu;
   MemorySample memory;
+  bool network_sample_available{false};
   std::vector<NetworkAdapterSample> network_adapters;
   RingBuffer<double, 60> cpu_overall_history;
   RingBuffer<std::chrono::steady_clock::time_point, 60> cpu_sample_times;

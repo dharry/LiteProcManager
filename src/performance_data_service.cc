@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace lite_proc_manager {
 
@@ -17,15 +18,12 @@ const PerformanceSnapshot& PerformanceDataService::Sample() {
   snapshot_.cpu = cpu_collector_.Sample();
   snapshot_.cpu_sample_times.Push(cpu_sample_time);
   snapshot_.memory = memory_collector_.Sample();
-  snapshot_.network_adapters = network_collector_.Sample();
+  UpdateNetworkSample(network_collector_.Sample(), snapshot_);
 
   snapshot_.cpu_overall_history.Push(snapshot_.cpu.overall_usage_percent);
   UpdateCoreHistories(snapshot_.cpu.per_core_usage_percent,
                       &snapshot_.cpu_core_histories);
   snapshot_.memory_usage_history.Push(snapshot_.memory.usage_percent);
-  UpdateNetworkHistories(snapshot_.network_adapters,
-                         &snapshot_.network_histories);
-
   return snapshot_;
 }
 
@@ -54,6 +52,16 @@ void PerformanceDataService::UpdateCoreHistories(
   }
   for (size_t i = 0; i < per_core_usage.size(); ++i) {
     (*core_histories)[i].Push(per_core_usage[i]);
+  }
+}
+
+void PerformanceDataService::UpdateNetworkSample(
+    std::optional<std::vector<NetworkAdapterSample>> sample,
+    PerformanceSnapshot& snapshot) {
+  snapshot.network_sample_available = sample.has_value();
+  if (sample) {
+    snapshot.network_adapters = std::move(*sample);
+    UpdateNetworkHistories(snapshot.network_adapters, &snapshot.network_histories);
   }
 }
 

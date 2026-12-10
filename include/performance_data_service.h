@@ -3,6 +3,7 @@
 #ifndef LITE_PROC_MANAGER_PERFORMANCE_DATA_SERVICE_H_
 #define LITE_PROC_MANAGER_PERFORMANCE_DATA_SERVICE_H_
 
+#include <optional>
 #include <vector>
 
 #include "cpu_performance_collector.h"
@@ -28,6 +29,10 @@ class PerformanceDataService {
   static void UpdateCoreHistories(
       const std::vector<double>& per_core_usage,
       std::vector<RingBuffer<double, 60>>* core_histories);
+
+  static void UpdateNetworkSample(
+      std::optional<std::vector<NetworkAdapterSample>> sample,
+      PerformanceSnapshot& snapshot);
 
   static void UpdateNetworkHistories(
       const std::vector<NetworkAdapterSample>& adapters,
