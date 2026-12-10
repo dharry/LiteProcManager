@@ -3,11 +3,13 @@
 #ifndef LITE_PROC_MANAGER_APP_SETTINGS_H_
 #define LITE_PROC_MANAGER_APP_SETTINGS_H_
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "monitor_rule.h"
 #include "process_column.h"
+#include "process_snapshot_service.h"
 
 namespace lite_proc_manager {
 
@@ -53,6 +55,8 @@ class AppSettings {
   std::vector<std::wstring> excluded_processes{L"Memory Compression", L"Secure System", L"System Idle Process"};
 
   static AppSettings Load();
+  std::optional<ProcessSnapshotOptions> GetProcessSnapshotOptions(
+      bool process_list_visible) const;
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
   void SaveSettings() const;
   void SaveMonitorRules() const;

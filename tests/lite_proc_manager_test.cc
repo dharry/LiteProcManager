@@ -615,6 +615,36 @@ TEST_CLASS(SettingsAndMonitorTests) {
     Assert::IsFalse(cond.Evaluate(item));
   }
 
+  TEST_METHOD(ProcessRefresh_ShouldCollectForEnabledRulesWithProcessListHidden) {
+    AppSettings settings;
+    settings.columns.clear();
+    settings.display_filter_enabled = true;
+    settings.display_filter_condition.column_id = ProcessColumnId::kBasePriority;
+    Assert::IsFalse(settings.GetProcessSnapshotOptions(false).has_value());
+
+    MonitorRule rule;
+    rule.notify_if_not_found = true;
+    settings.monitor_rules.push_back(rule);
+    // An absence-only rule still needs a snapshot, even without metric columns.
+    auto hidden = settings.GetProcessSnapshotOptions(false);
+    Assert::IsTrue(hidden.has_value());
+    Assert::IsFalse(hidden->query_priority);
+
+    MonitorCondition condition;
+    condition.column_id = ProcessColumnId::kGdiObjects;
+    settings.monitor_rules.front().conditions.push_back(condition);
+    hidden = settings.GetProcessSnapshotOptions(false);
+    Assert::IsTrue(hidden.has_value() && hidden->query_gdi_objects);
+    const auto visible = settings.GetProcessSnapshotOptions(true);
+    Assert::IsTrue(visible.has_value() && visible->query_priority &&
+                   visible->query_gdi_objects);
+
+    settings.monitor_rules.front().enabled = false;
+    Assert::IsFalse(settings.GetProcessSnapshotOptions(false).has_value());
+    const auto display_only = settings.GetProcessSnapshotOptions(true);
+    Assert::IsTrue(display_only.has_value() && !display_only->query_gdi_objects);
+  }
+
   TEST_METHOD(MonitorService_MonitoringAndCooldown) {
     MonitorService service;
 

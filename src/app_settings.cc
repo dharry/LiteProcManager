@@ -167,6 +167,29 @@ bool WriteUtf8File(const std::wstring& path, const std::wstring& wide_content) {
 
 AppSettings::AppSettings() : columns(ProcessColumnInfo::GetDefaultColumns()) {}
 
+std::optional<ProcessSnapshotOptions> AppSettings::GetProcessSnapshotOptions(
+    bool process_list_visible) const {
+  auto options = ProcessSnapshotOptions::None();
+  bool needs_snapshot = process_list_visible;
+  if (process_list_visible) {
+    for (const auto& column : columns) {
+      if (column.visible) options.IncludeColumn(column.id);
+    }
+    if (display_filter_enabled) {
+      options.IncludeColumn(display_filter_condition.column_id);
+    }
+  }
+  for (const auto& rule : monitor_rules) {
+    if (!rule.enabled) continue;
+    needs_snapshot = true;
+    for (const auto& condition : rule.conditions) {
+      options.IncludeColumn(condition.column_id);
+    }
+  }
+  if (!needs_snapshot) return std::nullopt;
+  return options;
+}
+
 std::wstring AppSettings::GetAppDataDirectory() {
   wchar_t app_data[MAX_PATH];
   if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, app_data))) {

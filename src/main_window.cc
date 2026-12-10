@@ -640,29 +640,6 @@ bool IsProcessExcluded(const std::wstring& proc_name, const std::vector<std::wst
   return false;
 }
 
-ProcessSnapshotOptions BuildProcessSnapshotOptions(const AppSettings& settings) {
-  ProcessSnapshotOptions options = ProcessSnapshotOptions::None();
-
-  for (const auto& column : settings.columns) {
-    if (column.visible) {
-      options.IncludeColumn(column.id);
-    }
-  }
-
-  if (settings.display_filter_enabled) {
-    options.IncludeColumn(settings.display_filter_condition.column_id);
-  }
-
-  for (const auto& rule : settings.monitor_rules) {
-    if (!rule.enabled) continue;
-    for (const auto& condition : rule.conditions) {
-      options.IncludeColumn(condition.column_id);
-    }
-  }
-
-  return options;
-}
-
 }  // namespace
 
 MainWindow::MainWindow() : settings_(AppSettings::Load()) {
@@ -1230,6 +1207,17 @@ void MainWindow::UpdateTimerInterval() {
 }
 
 void MainWindow::RefreshData() {
+  const bool process_list_visible = current_tab_ == MainTab::kProcesses;
+  const auto options = settings_.GetProcessSnapshotOptions(process_list_visible);
+  if (options) {
+    auto result = snapshot_service_.GetSnapshot(*options);
+    monitor_service_.CheckProcesses(result.items, hwnd_, 1);
+    if (process_list_visible) {
+      all_processes_ = std::move(result.items);
+      totals_ = result.totals;
+    }
+  }
+
   if (current_tab_ == MainTab::kPerformance) {
     SampleAndUpdatePerformanceView();
     UpdateStatusLabels();
@@ -1239,13 +1227,6 @@ void MainWindow::RefreshData() {
     RefreshServicesData();
     return;
   }
-
-  auto result = snapshot_service_.GetSnapshot(BuildProcessSnapshotOptions(settings_));
-  all_processes_ = std::move(result.items);
-  totals_ = result.totals;
-
-  // Run Process Monitoring against the full process list (always uses all_processes_)
-  monitor_service_.CheckProcesses(all_processes_, hwnd_, 1);
 
   UpdateStatusLabels();
 
