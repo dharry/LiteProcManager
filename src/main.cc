@@ -4,6 +4,8 @@
 #include <iterator>
 
 #include "main_window.h"
+#include "language_manager.h"
+#include "single_instance.h"
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -59,35 +61,48 @@ void ReleaseSingleInstanceLock() {
 // Re-establishes the single-instance lock after a restart attempt was
 // aborted (e.g. the UAC prompt was cancelled), so this still-running
 // process stays protected against a duplicate launch.
-void RestoreSingleInstanceLock(HANDLE mutex) {
-  g_single_instance_mutex = mutex;
+bool RestoreSingleInstanceLock() {
+  g_single_instance_mutex = lite_proc_manager::AcquireSingleInstance(
+      lite_proc_manager::kSingleInstanceMutexName, 0, [] { return nullptr; }).mutex;
+  return g_single_instance_mutex != nullptr;
 }
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance,
                     _In_opt_ HINSTANCE /*hPrevInstance*/,
                     _In_ LPWSTR /*pCmdLine*/,
                     _In_ int nCmdShow) {
-  // Single instance control per user session
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LiteProcManager_SingleInstance_Mutex");
-  if (mutex == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
-    if (mutex) {
-      CloseHandle(mutex);
+  using namespace lite_proc_manager;
+  constexpr DWORD kInstanceStartupWaitMs = 2000;
+  const auto instance = AcquireSingleInstance(
+      kSingleInstanceMutexName, kInstanceStartupWaitMs, [] {
+        HWND hwnd = nullptr;
+        while ((hwnd = FindWindowExW(nullptr, hwnd, L"LiteProcManagerMainWindow",
+                                    nullptr)) != nullptr) {
+          if (IsSameExecutableWindow(hwnd)) return hwnd;
+        }
+        return static_cast<HWND>(nullptr);
+      });
+  if (HWND existing_hwnd = instance.existing_window) {
+    if (!IsWindowVisible(existing_hwnd) || IsIconic(existing_hwnd)) {
+      ShowWindow(existing_hwnd, SW_SHOW);
+      ShowWindow(existing_hwnd, SW_RESTORE);
+    } else {
+      ShowWindow(existing_hwnd, SW_SHOW);
     }
-    // Activate and bring existing instance to foreground after verifying its image
-    HWND existing_hwnd = FindWindowW(L"LiteProcManagerMainWindow", nullptr);
-    if (existing_hwnd && IsSameExecutableWindow(existing_hwnd)) {
-      if (!IsWindowVisible(existing_hwnd) || IsIconic(existing_hwnd)) {
-        ShowWindow(existing_hwnd, SW_SHOW);
-        ShowWindow(existing_hwnd, SW_RESTORE);
-      } else {
-        ShowWindow(existing_hwnd, SW_SHOW);
-      }
-      SetForegroundWindow(existing_hwnd);
-    }
+    SetForegroundWindow(existing_hwnd);
     return 0;
   }
+  if (!instance.mutex) {
+    LanguageManager::Initialize(AppLanguage::kAuto);
+    const auto message = std::wstring(LanguageManager::GetString(
+                             StringId::kMsgSingleInstanceFailed)) +
+                         L" (" + std::to_wstring(instance.error) + L")";
+    MessageBoxW(nullptr, message.c_str(), LanguageManager::GetString(StringId::kAppTitle),
+                MB_OK | MB_ICONERROR);
+    return 1;
+  }
 
-  g_single_instance_mutex = mutex;
+  g_single_instance_mutex = instance.mutex;
 
   HRESULT com_result = CoInitializeEx(
       nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);

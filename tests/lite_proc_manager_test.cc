@@ -24,12 +24,47 @@
 #include "../include/service_item.h"
 #include "../include/service_enumeration_helper.h"
 #include "../include/service_manager_service.h"
+#include "../include/single_instance.h"
 #include "../include/tsv_helper.h"
 #include "../include/url_helper.h"
 #include "../include/version.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using namespace lite_proc_manager;
+
+TEST_CLASS(SingleInstanceTests) {
+ public:
+  TEST_METHOD(AcquireSingleInstance_RequiresOwnershipOrVerifiedWindow) {
+    const auto name = L"Local\\LiteProcManager_UnitTest_" +
+                      std::to_wstring(GetCurrentProcessId()) + L"_" +
+                      std::to_wstring(GetTickCount64());
+    const auto no_window = [] { return nullptr; };
+    const auto first = AcquireSingleInstance(name.c_str(), 0, no_window);
+    Assert::IsNotNull(first.mutex);
+
+    SingleInstanceResult unverified;
+    SingleInstanceResult verified;
+    const HWND verified_window = GetDesktopWindow();
+    std::thread contender([&] {
+      unverified = AcquireSingleInstance(name.c_str(), 50, no_window);
+      verified = AcquireSingleInstance(name.c_str(), 0, [=] { return verified_window; });
+    });
+    contender.join();
+
+    // Keep the named object alive to test acquisition of an existing mutex.
+    ReleaseMutex(first.mutex);
+    const auto recovered = AcquireSingleInstance(name.c_str(), 0, no_window);
+    CloseHandle(first.mutex);
+    const BOOL released = recovered.mutex && ReleaseMutex(recovered.mutex);
+    if (recovered.mutex) CloseHandle(recovered.mutex);
+
+    Assert::IsTrue(unverified.mutex == nullptr && unverified.existing_window == nullptr);
+    Assert::AreEqual(static_cast<DWORD>(ERROR_TIMEOUT), unverified.error);
+    Assert::IsTrue(verified.mutex == nullptr && verified.existing_window == verified_window);
+    Assert::AreEqual(static_cast<DWORD>(ERROR_SUCCESS), verified.error);
+    Assert::IsTrue(released != FALSE);
+  }
+};
 
 namespace Microsoft {
 namespace VisualStudio {

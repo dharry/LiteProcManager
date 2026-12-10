@@ -41,7 +41,7 @@
 // copy of this process does not mistake this (soon-to-exit) instance for
 // an already-running one.
 void ReleaseSingleInstanceLock();
-void RestoreSingleInstanceLock(HANDLE mutex);
+bool RestoreSingleInstanceLock();
 
 namespace lite_proc_manager {
 
@@ -2328,12 +2328,10 @@ void MainWindow::RestartApplication() {
   sei.nShow = SW_SHOWNORMAL;
 
   if (!ShellExecuteExW(&sei)) {
-    HANDLE mutex = CreateMutexW(
-        nullptr, TRUE, L"Local\\LiteProcManager_SingleInstance_Mutex");
-    if (mutex != nullptr) {
-      RestoreSingleInstanceLock(mutex);
-    }
-    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgRestartFailed),
+    const bool lock_restored = RestoreSingleInstanceLock();
+    MessageBoxW(hwnd_, LanguageManager::GetString(lock_restored
+                    ? StringId::kMsgRestartFailed
+                    : StringId::kMsgSingleInstanceFailed),
                 LanguageManager::GetString(StringId::kTitleError),
                 MB_OK | MB_ICONERROR);
     return;
@@ -2387,9 +2385,9 @@ void MainWindow::RestartAsAdministrator() {
   // Elevation was cancelled/denied (e.g. user clicked "No" on the UAC
   // prompt) - this process keeps running, so re-acquire the lock rather
   // than leaving the app unprotected against a duplicate launch.
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LiteProcManager_SingleInstance_Mutex");
-  if (mutex != nullptr) {
-    RestoreSingleInstanceLock(mutex);
+  if (!RestoreSingleInstanceLock()) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgSingleInstanceFailed),
+                LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
   }
 }
 
