@@ -732,6 +732,22 @@ TEST_CLASS(SettingsAndMonitorTests) {
     Assert::IsTrue(r2.Evaluate(item, &reason));
   }
 
+  TEST_METHOD(MonitorCondition_FormatsSignedWorkingSetDelta) {
+    ProcessItem item;
+    MonitorCondition condition;
+    condition.column_id = ProcessColumnId::kWorkingSetDelta;
+    condition.op = ComparisonOperator::kLessThanOrEqual;
+    condition.numeric_value = -1024;
+    item.working_set_delta = -2048;
+    std::wstring detail;
+    Assert::IsTrue(condition.Evaluate(item, &detail));
+    Assert::IsTrue(detail.find(L"-2 K (<= -1 K)") != std::wstring::npos);
+    Assert::IsTrue(condition.ToString().find(L"<= -1 K") != std::wstring::npos);
+    item.working_set_delta = std::numeric_limits<int64_t>::min();
+    Assert::IsTrue(condition.Evaluate(item, &detail));
+    Assert::IsTrue(detail.find(L"-9,007,199,254,740,992 K") != std::wstring::npos);
+  }
+
   TEST_METHOD(MonitorRule_NumericColumns_AndKiBBytesCondition) {
     const auto& numeric_cols = MonitorRule::GetNumericRuleColumnIds();
     Assert::IsTrue(numeric_cols.size() >= 20);

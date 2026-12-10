@@ -17,6 +17,17 @@
 namespace lite_proc_manager {
 
 namespace {
+std::wstring FormatThresholdBytes(double bytes) {
+  const double magnitude = std::abs(bytes);
+  if (!std::isfinite(magnitude) || magnitude >= 0x1p64) {
+    std::wostringstream text;
+    text << bytes / 1024.0 << L" K";
+    return text.str();
+  }
+  const auto formatted = ProcessItem::FormatBytes(static_cast<uint64_t>(magnitude));
+  return bytes < 0 ? L"-" + formatted : formatted;
+}
+
 bool CaseInsensitiveEquals(const std::wstring& a, const std::wstring& b) {
   if (a.length() != b.length()) return false;
   return _wcsicmp(a.c_str(), b.c_str()) == 0;
@@ -144,10 +155,13 @@ bool MonitorCondition::Evaluate(const ProcessItem& item, std::wstring* out_detai
         swprintf_s(buf, L"%s: %.1f%% (%s %.1f%%)", col_name.c_str(), actual_num,
                    MonitorRule::OperatorToString(op).c_str(), numeric_value);
       } else if (MonitorRule::IsBytesColumn(column_id)) {
-        swprintf_s(buf, L"%s: %s (%s %s)", col_name.c_str(),
-                   ProcessItem::FormatBytes(static_cast<uint64_t>(actual_num)).c_str(),
-                   MonitorRule::OperatorToString(op).c_str(),
-                   ProcessItem::FormatBytes(static_cast<uint64_t>(numeric_value)).c_str());
+        const auto actual_text = column_id == ProcessColumnId::kWorkingSetDelta
+                                     ? item.GetFormattedWorkingSetDelta()
+                                     : FormatThresholdBytes(actual_num);
+        *out_detail = col_name + L": " + actual_text + L" (" +
+                      MonitorRule::OperatorToString(op) + L" " +
+                      FormatThresholdBytes(numeric_value) + L")";
+        return pass;
       } else {
         swprintf_s(buf, L"%s: %.0f (%s %.0f)", col_name.c_str(), actual_num,
                    MonitorRule::OperatorToString(op).c_str(), numeric_value);
@@ -195,9 +209,12 @@ std::wstring MonitorCondition::ToString() const {
       swprintf_s(buf, L"%s %s %.1f%%", col_name.c_str(), op_str.c_str(), numeric_value);
       return buf;
     } else if (MonitorRule::IsBytesColumn(column_id)) {
-      return col_name + L" " + op_str + L" " + ProcessItem::FormatBytes(static_cast<uint64_t>(numeric_value));
+      return col_name + L" " + op_str + L" " + FormatThresholdBytes(numeric_value);
     }
-    return col_name + L" " + op_str + L" " + std::to_wstring(static_cast<int64_t>(numeric_value));
+    if (numeric_value >= -0x1p63 && numeric_value < 0x1p63) {
+      return col_name + L" " + op_str + L" " + std::to_wstring(static_cast<int64_t>(numeric_value));
+    }
+    return col_name + L" " + op_str + L" " + std::to_wstring(numeric_value);
   }
   return col_name + L" " + op_str + L" \"" + string_value + L"\"";
 }

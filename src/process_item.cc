@@ -160,7 +160,7 @@ std::wstring ProcessItem::FormatDeltaBytes(int64_t delta_bytes) {
 
   wchar_t sign = (delta_bytes > 0) ? L'+' : L'-';
   uint64_t abs_bytes = (delta_bytes > 0) ? static_cast<uint64_t>(delta_bytes)
-                                        : static_cast<uint64_t>(-delta_bytes);
+                                        : static_cast<uint64_t>(-(delta_bytes + 1)) + 1;
 
   uint64_t kb = (abs_bytes + 1023) / 1024;
   std::wstring s;
