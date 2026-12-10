@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <unordered_set>
 #include <vector>
 
@@ -171,8 +172,6 @@ ProcessSnapshotService::ProcessSnapshotService() {
         GetProcAddress(shcore, "GetProcessDpiAwareness"));
   }
 
-  buffer_ = VirtualAlloc(nullptr, buffer_size_, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-
   SYSTEM_INFO si;
   GetSystemInfo(&si);
   processor_count_ = static_cast<int>(si.dwNumberOfProcessors);
@@ -202,6 +201,32 @@ ProcessSnapshotService::~ProcessSnapshotService() {
 
 SnapshotResult ProcessSnapshotService::GetSnapshot(const ProcessSnapshotOptions& options) {
   SnapshotResult result;
+  if (!pfn_nt_query_system_information_) return result;
+  if (!buffer_) {
+    buffer_ = allocate_buffer_(nullptr, buffer_size_, MEM_COMMIT | MEM_RESERVE,
+                               PAGE_READWRITE);
+    if (!buffer_) return result;
+  }
+
+  ULONG return_length = 0;
+  NTSTATUS status = pfn_nt_query_system_information_(
+      kSystemProcessInformation, buffer_, buffer_size_, &return_length);
+  while (status == kStatusInfoLengthMismatch || status == kStatusBufferTooSmall) {
+    const uint64_t requested_size = std::max<uint64_t>(
+        static_cast<uint64_t>(return_length) + 64 * 1024,
+        static_cast<uint64_t>(buffer_size_) * 2);
+    if (requested_size > (std::numeric_limits<ULONG>::max)()) return result;
+
+    void* replacement = allocate_buffer_(nullptr, static_cast<SIZE_T>(requested_size),
+                                          MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!replacement) return result;
+    VirtualFree(buffer_, 0, MEM_RELEASE);
+    buffer_ = replacement;
+    buffer_size_ = static_cast<ULONG>(requested_size);
+    status = pfn_nt_query_system_information_(
+        kSystemProcessInformation, buffer_, buffer_size_, &return_length);
+  }
+  if (status != kStatusSuccess) return result;
 
   // 1. Calculate high-precision System Total CPU time across all cores
   FILETIME idle_ft, kernel_ft, user_ft;
@@ -227,28 +252,8 @@ SnapshotResult ProcessSnapshotService::GetSnapshot(const ProcessSnapshotOptions&
     prev_sys_kernel_time_ = sys_kernel;
     prev_sys_user_time_ = sys_user;
     has_prev_sys_times_ = true;
-  }
-
-  if (!pfn_nt_query_system_information_ || !buffer_) {
-    return result;
-  }
-
-  ULONG return_length = 0;
-  NTSTATUS status = pfn_nt_query_system_information_(
-      kSystemProcessInformation, buffer_, buffer_size_, &return_length);
-
-  while (status == static_cast<NTSTATUS>(kStatusInfoLengthMismatch)) {
-    buffer_size_ = (std::max<uint32_t>)(static_cast<uint32_t>(return_length) + 64 * 1024, buffer_size_ * 2);
-    if (buffer_) VirtualFree(buffer_, 0, MEM_RELEASE);
-    buffer_ = VirtualAlloc(nullptr, buffer_size_, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!buffer_) return result;
-
-    status = pfn_nt_query_system_information_(
-        kSystemProcessInformation, buffer_, buffer_size_, &return_length);
-  }
-
-  if (status != static_cast<NTSTATUS>(kStatusSuccess)) {
-    return result;
+  } else {
+    has_prev_sys_times_ = false;
   }
 
   uintptr_t current_offset = 0;
@@ -371,6 +376,7 @@ SnapshotResult ProcessSnapshotService::GetSnapshot(const ProcessSnapshotOptions&
     result.totals.total_committed = mem_status.ullTotalPageFile - mem_status.ullAvailPageFile;
   }
 
+  result.success = true;
   return result;
 }
 
@@ -390,15 +396,8 @@ void ProcessSnapshotService::EnrichProcessDetails(
 
   auto cache_it = static_cache_.find(item->process_id);
   if (cache_it != static_cache_.end()) {
-    bool same_start_time = false;
-    if (item->start_time.has_value() && cache_it->second.start_time.has_value()) {
-      same_start_time = (item->start_time->dwLowDateTime == cache_it->second.start_time->dwLowDateTime &&
-                         item->start_time->dwHighDateTime == cache_it->second.start_time->dwHighDateTime);
-    } else if (!item->start_time.has_value() && !cache_it->second.start_time.has_value()) {
-      same_start_time = true;
-    }
-
-    if (same_start_time) {
+    if (item->start_time && cache_it->second.start_time &&
+        CompareFileTime(&*item->start_time, &*cache_it->second.start_time) == 0) {
       item->file_path = cache_it->second.file_path;
       item->command_line = cache_it->second.command_line;
       item->description = cache_it->second.description;
@@ -416,8 +415,7 @@ void ProcessSnapshotService::EnrichProcessDetails(
 
       if (options.query_priority || options.query_user_objects ||
           options.query_gdi_objects) {
-        HANDLE h_quick = OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION, FALSE, item->process_id);
+        HANDLE h_quick = OpenVerifiedProcess(*item, 0);
         if (h_quick) {
           if (options.query_priority) {
             DWORD priority_class = GetPriorityClass(h_quick);
@@ -442,7 +440,7 @@ void ProcessSnapshotService::EnrichProcessDetails(
   ProcessStaticCache new_cache;
   new_cache.start_time = item->start_time;
 
-  HANDLE process_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, item->process_id);
+  HANDLE process_handle = OpenVerifiedProcess(*item, 0);
   if (process_handle != nullptr) {
     // 1. File Path & Command Line & DPI Awareness
     wchar_t path_buffer[MAX_PATH * 2] = {0};
@@ -563,9 +561,8 @@ void ProcessSnapshotService::EnrichProcessDetails(
     }
 
     CloseHandle(process_handle);
+    static_cache_[item->process_id] = new_cache;
   }
-
-  static_cache_[item->process_id] = new_cache;
 
   item->file_path = new_cache.file_path;
   item->command_line = new_cache.command_line;

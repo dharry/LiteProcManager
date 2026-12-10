@@ -1206,10 +1206,12 @@ void MainWindow::RefreshData() {
   const auto options = settings_.GetProcessSnapshotOptions(process_list_visible);
   if (options) {
     auto result = snapshot_service_.GetSnapshot(*options);
-    monitor_service_.CheckProcesses(result.items, hwnd_, 1);
-    if (process_list_visible) {
-      all_processes_ = std::move(result.items);
-      totals_ = result.totals;
+    if (result.success) {
+      monitor_service_.CheckProcesses(result.items, hwnd_, 1);
+      if (process_list_visible) {
+        all_processes_ = std::move(result.items);
+        totals_ = result.totals;
+      }
     }
   }
 
