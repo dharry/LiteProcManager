@@ -894,7 +894,7 @@ void MainWindow::InitializeComponents() {
   search_edit_ = CreateWindowExW(
       WS_EX_CLIENTEDGE, L"EDIT", L"",
       WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-      10, 9, 280, 24, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_SEARCH_EDIT)), instance_, nullptr);
+      10, 9, 244, 24, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_SEARCH_EDIT)), instance_, nullptr);
   SendMessageW(search_edit_, WM_SETFONT, reinterpret_cast<WPARAM>(hfont), TRUE);
   SendMessageW(search_edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(4, 4));
   SetWindowSubclass(search_edit_, SearchEditSubclassProc,
@@ -905,7 +905,7 @@ void MainWindow::InitializeComponents() {
   interval_combo_ = CreateWindowExW(
       0, L"COMBOBOX", L"",
       WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-      298, 9, 80, 200, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_INTERVAL_COMBO)), instance_, nullptr);
+      262, 9, 80, 200, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_INTERVAL_COMBO)), instance_, nullptr);
   SendMessageW(interval_combo_, WM_SETFONT, reinterpret_cast<WPARAM>(hfont), TRUE);
   SetControlTooltip(interval_combo_, LanguageManager::GetString(StringId::kTooltipInterval));
   PopulateIntervalComboBox();
@@ -921,14 +921,20 @@ void MainWindow::InitializeComponents() {
     return btn;
   };
 
+  window_picker_ = CreateWindowExW(
+      0, L"BUTTON", L"⊕", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+      458, 7, 32, 26, hwnd_, reinterpret_cast<HMENU>(IDC_WINDOW_PICKER), instance_, nullptr);
+  SetWindowSubclass(window_picker_, WindowPickerProc, 1, reinterpret_cast<DWORD_PTR>(this));
+  SetControlTooltip(window_picker_, LanguageManager::GetString(StringId::kWindowPicker));
+
   btn_tree_ = create_icon_btn(
       settings_.display_mode == ViewDisplayMode::kProcessTree ? hicon_list_ : hicon_tree_,
-      386, 32, IDC_BTN_TREE,
+      350, 32, IDC_BTN_TREE,
       settings_.display_mode == ViewDisplayMode::kProcessTree ? LanguageManager::GetString(StringId::kTooltipViewList)
                                                              : LanguageManager::GetString(StringId::kTooltipViewTree));
-  btn_columns_ = create_icon_btn(hicon_columns_, 422, 32, IDC_BTN_COLUMNS, LanguageManager::GetString(StringId::kTooltipColumns));
+  btn_columns_ = create_icon_btn(hicon_columns_, 386, 32, IDC_BTN_COLUMNS, LanguageManager::GetString(StringId::kTooltipColumns));
   btn_restart_admin_ = create_icon_btn(
-      hicon_shield_, 458, 32, IDC_BTN_RESTART_ADMIN,
+      hicon_shield_, 422, 32, IDC_BTN_RESTART_ADMIN,
       is_elevated_ ? LanguageManager::GetString(StringId::kTooltipRunningAsAdmin)
                    : LanguageManager::GetString(StringId::kTooltipRestartAdmin));
   if (is_elevated_) {
@@ -2181,6 +2187,7 @@ void MainWindow::ApplyTheme() {
   apply_control_theme(service_list_view_);
   performance_view_.SetTheme(settings_.theme);
   apply_control_theme(tooltip_hwnd_);
+  apply_control_theme(window_picker_);
   apply_control_theme(btn_tree_);
   apply_control_theme(btn_columns_);
   apply_control_theme(btn_restart_admin_);
@@ -2597,6 +2604,7 @@ void MainWindow::UpdateLanguageAndUI() {
   // Re-populate interval combo box with localized strings and select current interval
   PopulateIntervalComboBox();
 
+  SendMessageW(window_picker_, WM_SETFONT, ui_font_param, TRUE);
   SendMessageW(btn_tree_, WM_SETFONT, ui_font_param, TRUE);
   SendMessageW(btn_columns_, WM_SETFONT, ui_font_param, TRUE);
   SendMessageW(btn_topmost_, WM_SETFONT, ui_font_param, TRUE);
@@ -2754,6 +2762,7 @@ void MainWindow::UpdateLanguageAndUI() {
   AppendMenuW(tray_menu_, MF_STRING, IDM_TRAY_EXIT, LanguageManager::GetString(StringId::kMenuExit));
 
   bool is_tree = (settings_.display_mode == ViewDisplayMode::kProcessTree);
+  SetControlTooltip(window_picker_, LanguageManager::GetString(StringId::kWindowPicker));
   SetControlTooltip(btn_tree_, is_tree ? LanguageManager::GetString(StringId::kTooltipViewList) : LanguageManager::GetString(StringId::kTooltipViewTree));
   SetControlTooltip(btn_refresh_, LanguageManager::GetString(StringId::kTooltipRefresh));
   SetControlTooltip(btn_options_, LanguageManager::GetString(StringId::kTooltipOptions));
@@ -2806,11 +2815,13 @@ void MainWindow::ResizeChildren(int width, int height) {
   if (sb_height <= 0) sb_height = 24;
 
   // Layout Left Group (Row 1)
-  SetWindowPos(search_edit_, nullptr, 10, 8, 280, 24, SWP_NOZORDER);
-  SetWindowPos(interval_combo_, nullptr, 298, 8, 80, 200, SWP_NOZORDER);
-  SetWindowPos(btn_tree_, nullptr, 386, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_columns_, nullptr, 422, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_restart_admin_, nullptr, 458, 7, 32, 26, SWP_NOZORDER);
+  SetWindowPos(search_edit_, nullptr, 10, 8, 244, 24, SWP_NOZORDER);
+  SetWindowPos(interval_combo_, nullptr, 262, 8, 80, 200, SWP_NOZORDER);
+  SetWindowPos(btn_tree_, nullptr, 350, 7, 32, 26, SWP_NOZORDER);
+  SetWindowPos(btn_columns_, nullptr, 386, 7, 32, 26, SWP_NOZORDER);
+  SetWindowPos(btn_restart_admin_, nullptr, 422, 7, 32, 26, SWP_NOZORDER);
+
+  SetWindowPos(window_picker_, nullptr, 458, 7, 32, 26, SWP_NOZORDER);
 
   // Layout Right Group (Anchored to right edge, never clipped)
   int right_endtask_x = width - 10 - 32;
@@ -3431,6 +3442,66 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   TrackPopupMenuEx(service_context_menu_, TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, hwnd_, nullptr);
 }
 
+LRESULT CALLBACK MainWindow::WindowPickerProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+                                               UINT_PTR subclass_id, DWORD_PTR ref_data) {
+  switch (msg) {
+    case WM_LBUTTONDOWN:
+      SetFocus(hwnd);
+      SetCapture(hwnd);
+      SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+      return 0;
+    case WM_MOUSEMOVE:
+    case WM_SETCURSOR:
+      if (GetCapture() == hwnd) {
+        SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+        return TRUE;
+      }
+      break;
+    case WM_LBUTTONUP:
+      if (GetCapture() == hwnd) {
+        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        ClientToScreen(hwnd, &point);
+        ReleaseCapture();
+        HWND target = WindowFromPoint(point);
+        if (target && target != hwnd) {
+          reinterpret_cast<MainWindow*>(ref_data)->SelectWindowProcess(target);
+        }
+        return 0;
+      }
+      break;
+    case WM_KEYDOWN:
+      if (wparam != VK_ESCAPE) break;
+      [[fallthrough]];
+    case WM_CANCELMODE:
+    case WM_KILLFOCUS:
+      if (GetCapture() == hwnd) ReleaseCapture();
+      break;
+    case WM_CAPTURECHANGED:
+      SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+      break;
+    case WM_NCDESTROY:
+      RemoveWindowSubclass(hwnd, WindowPickerProc, subclass_id);
+      break;
+  }
+  return DefSubclassProc(hwnd, msg, wparam, lparam);
+}
+
+void MainWindow::SelectWindowProcess(HWND target) {
+  DWORD pid = 0;
+  if (!GetWindowThreadProcessId(target, &pid)) return;
+  if (current_tab_ != MainTab::kProcesses) {
+    TabCtrl_SetCurSel(tab_control_, static_cast<int>(MainTab::kProcesses));
+    OnTabChanged();
+  }
+  RefreshData();
+  if (!SelectProcessById(pid)) {
+    wchar_t message[256]{};
+    swprintf_s(message, LanguageManager::GetString(StringId::kPickedProcessUnavailable), pid);
+    MessageBoxW(hwnd_, message, LanguageManager::GetString(StringId::kTitleInfo),
+                MB_OK | MB_ICONINFORMATION);
+  }
+}
+
 void MainWindow::GoToSelectedServiceProcess() {
   auto svc = GetSelectedService();
   if (!svc || svc->pid == 0) return;
@@ -3439,6 +3510,10 @@ void MainWindow::GoToSelectedServiceProcess() {
   TabCtrl_SetCurSel(tab_control_, static_cast<int>(MainTab::kProcesses));
   OnTabChanged();
 
+  SelectProcessById(svc->pid);
+}
+
+bool MainWindow::SelectProcessById(DWORD pid) {
   if (settings_.display_mode == ViewDisplayMode::kProcessTree) {
     std::vector<HTREEITEM> pending_items;
     for (HTREEITEM root = TreeView_GetRoot(treeview_hwnd_); root != nullptr;
@@ -3453,11 +3528,11 @@ void MainWindow::GoToSelectedServiceProcess() {
       tree_item.mask = TVIF_PARAM;
       tree_item.hItem = item;
       if (TreeView_GetItem(treeview_hwnd_, &tree_item) && tree_item.lParam != 0 &&
-          reinterpret_cast<ProcessItem*>(tree_item.lParam)->process_id == svc->pid) {
+          reinterpret_cast<ProcessItem*>(tree_item.lParam)->process_id == pid) {
         TreeView_SelectItem(treeview_hwnd_, item);
         TreeView_EnsureVisible(treeview_hwnd_, item);
         SetFocus(treeview_hwnd_);
-        return;
+        return true;
       }
 
       for (HTREEITEM child = TreeView_GetChild(treeview_hwnd_, item); child != nullptr;
@@ -3465,20 +3540,21 @@ void MainWindow::GoToSelectedServiceProcess() {
         pending_items.push_back(child);
       }
     }
-    return;
+    return false;
   }
 
   for (size_t i = 0; i < filtered_processes_.size(); ++i) {
-    if (filtered_processes_[i]->process_id == svc->pid) {
+    if (filtered_processes_[i]->process_id == pid) {
       ListView_SetItemState(listview_hwnd_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
       ListView_SetItemState(listview_hwnd_, static_cast<int>(i),
                             LVIS_SELECTED | LVIS_FOCUSED,
                             LVIS_SELECTED | LVIS_FOCUSED);
       ListView_EnsureVisible(listview_hwnd_, static_cast<int>(i), FALSE);
       SetFocus(listview_hwnd_);
-      break;
+      return true;
     }
   }
+  return false;
 }
 
 void MainWindow::GoToProcessRelatedServices() {

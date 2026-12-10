@@ -162,6 +162,10 @@ class MainWindow {
   void ChangeSelectedServiceStartupType(DWORD start_type);
   void ShowServiceContextMenu(int x, int y);
   void GoToSelectedServiceProcess();
+  bool SelectProcessById(DWORD pid);
+  void SelectWindowProcess(HWND target);
+  static LRESULT CALLBACK WindowPickerProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+                                           UINT_PTR subclass_id, DWORD_PTR ref_data);
   void GoToProcessRelatedServices();
   void StartPerformanceWorker();
   void StopPerformanceWorker();
@@ -175,6 +179,7 @@ class MainWindow {
   // Controls
   HWND search_edit_{nullptr};
   HWND interval_combo_{nullptr};
+  HWND window_picker_{nullptr};
   HWND btn_tree_{nullptr};
   HWND btn_columns_{nullptr};
   HWND btn_restart_admin_{nullptr};

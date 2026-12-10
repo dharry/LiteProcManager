@@ -307,6 +307,8 @@ enum class StringId {
   kPerfMenuGraphOverall,
   kPerfNoNetworkAdapters,
   kSearchPlaceholderService,
+  kWindowPicker,
+  kPickedProcessUnavailable,
 };
 
 class LanguageManager {

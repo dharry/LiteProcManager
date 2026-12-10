@@ -66,6 +66,7 @@
 #define IDC_LISTVIEW                    303
 #define IDC_TREEVIEW                    304
 #define IDC_STATUSBAR                   305
+#define IDC_WINDOW_PICKER               319
 #define IDC_BTN_TREE                    306
 #define IDC_BTN_COLUMNS                 307
 #define IDC_BTN_TOPMOST                 308
@@ -531,6 +532,8 @@
 #define IDS_PERF_MENU_GRAPH_LOGICAL     10396
 #define IDS_PERF_MENU_GRAPH_OVERALL     10397
 #define IDS_PERF_NO_NETWORK_ADAPTERS    10398
+#define IDS_WINDOW_PICKER               10400
+#define IDS_PICKED_PROCESS_UNAVAILABLE  10401
 #define IDS_SEARCH_PLACEHOLDER_SERVICE  10399
 
 #ifdef APSTUDIO_INVOKED

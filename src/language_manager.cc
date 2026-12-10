@@ -379,6 +379,8 @@ UINT StringIdToResourceId(StringId id) {
     case StringId::kPerfMenuGraphLogical: return IDS_PERF_MENU_GRAPH_LOGICAL;
     case StringId::kPerfMenuGraphOverall: return IDS_PERF_MENU_GRAPH_OVERALL;
     case StringId::kPerfNoNetworkAdapters: return IDS_PERF_NO_NETWORK_ADAPTERS;
+    case StringId::kWindowPicker: return IDS_WINDOW_PICKER;
+    case StringId::kPickedProcessUnavailable: return IDS_PICKED_PROCESS_UNAVAILABLE;
     case StringId::kSearchPlaceholderService: return IDS_SEARCH_PLACEHOLDER_SERVICE;
   }
   return 0;

@@ -583,6 +583,8 @@ BEGIN
     IDS_PERF_MENU_GRAPH_LOGICAL    "論理プロセッサ(&L)"
     IDS_PERF_MENU_GRAPH_OVERALL    "全体の使用率(&O)"
     IDS_PERF_NO_NETWORK_ADAPTERS   "アクティブなネットワーク アダプターがありません"
+    IDS_WINDOW_PICKER              "対象ウィンドウまでドラッグしてプロセスを選択 (Esc でキャンセル)"
+    IDS_PICKED_PROCESS_UNAVAILABLE "PID %lu を一覧に表示できません。対象が終了したか、絞り込みで非表示になっています。"
     IDS_SEARCH_PLACEHOLDER_SERVICE " 🔍 サービス名・表示名・説明で検索..."
 END
 
@@ -940,5 +942,7 @@ BEGIN
     IDS_PERF_MENU_GRAPH_LOGICAL    "&Logical processors"
     IDS_PERF_MENU_GRAPH_OVERALL    "&Overall utilization"
     IDS_PERF_NO_NETWORK_ADAPTERS   "No active network adapters"
+    IDS_WINDOW_PICKER              "Drag to a window to select its process (Esc to cancel)"
+    IDS_PICKED_PROCESS_UNAVAILABLE "PID %lu is unavailable in the process view. The process may have exited or been filtered out."
     IDS_SEARCH_PLACEHOLDER_SERVICE " 🔍 Search service name, display name, description..."
 END
