@@ -1939,6 +1939,62 @@ TEST_CLASS(AuditFixRegressionTests) {
     }
   }
 
+  TEST_METHOD(AutoStart_StaleOrDifferentPathIsNotConfigured) {
+    Assert::IsTrue(AppSettings::AutoStartCommandTargetsExecutable(
+        L"\"C:\\Apps\\LPM\\LiteProcManager.exe\"", L"c:\\apps\\lpm\\liteprocmanager.exe"));
+    Assert::IsTrue(AppSettings::AutoStartCommandTargetsExecutable(
+        L"C:\\Apps\\LPM\\LiteProcManager.exe", L"C:\\Apps\\LPM\\LiteProcManager.exe"));
+    Assert::IsFalse(AppSettings::AutoStartCommandTargetsExecutable(
+        L"\"C:\\Old\\LiteProcManager.exe\"", L"C:\\Apps\\LPM\\LiteProcManager.exe"));
+    Assert::IsFalse(AppSettings::AutoStartCommandTargetsExecutable(
+        L"\"C:\\Apps\\LPM\\LiteProcManager.exe", L"C:\\Apps\\LPM\\LiteProcManager.exe"));
+    Assert::IsFalse(AppSettings::AutoStartCommandTargetsExecutable(L"", L"C:\\x.exe"));
+
+    constexpr const wchar_t* kRoot = L"Software\\LiteProcManager_UnitTest_Stale";
+    constexpr const wchar_t* kSubkey = L"Software\\LiteProcManager_UnitTest_Stale\\Run";
+    constexpr const wchar_t* kName = L"LiteProcManagerTest";
+    struct Cleanup {
+      const wchar_t* root;
+      ~Cleanup() { RegDeleteTreeW(HKEY_CURRENT_USER, root); }
+    } cleanup{kRoot};
+    RegDeleteTreeW(HKEY_CURRENT_USER, kRoot);
+
+    HKEY hkey = nullptr;
+    Assert::AreEqual(
+        static_cast<LSTATUS>(ERROR_SUCCESS),
+        RegCreateKeyExW(HKEY_CURRENT_USER, kSubkey, 0, nullptr,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr,
+                        &hkey, nullptr));
+    const wchar_t stale[] = L"\"C:\\Moved\\Away\\LiteProcManager.exe\"";
+    Assert::AreEqual(
+        static_cast<LSTATUS>(ERROR_SUCCESS),
+        RegSetValueExW(hkey, kName, 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(stale), sizeof(stale)));
+    RegCloseKey(hkey);
+    Assert::IsFalse(AppSettings::IsAutoStartConfigured(kSubkey, kName));
+    Assert::IsTrue(AppSettings::SetAutoStart(true, kSubkey, kName));
+    Assert::IsTrue(AppSettings::IsAutoStartConfigured(kSubkey, kName));
+  }
+
+  TEST_METHOD(AutoStart_FailedChangeReportsActualState) {
+    bool state = true;
+    // Enabling fails: the UI must show the real (still disabled) state.
+    Assert::IsFalse(AppSettings::TryApplyAutoStart(
+        true, [](bool) { return false; }, [] { return false; }, &state));
+    Assert::IsFalse(state);
+    // Disabling fails while still enabled: the UI must stay checked.
+    state = false;
+    Assert::IsFalse(AppSettings::TryApplyAutoStart(
+        false, [](bool) { return false; }, [] { return true; }, &state));
+    Assert::IsTrue(state);
+    // Success adopts the requested state without consulting the registry.
+    state = false;
+    Assert::IsTrue(AppSettings::TryApplyAutoStart(
+        true, [](bool) { return true; },
+        []() -> bool { Assert::Fail(L"query must not run"); return false; }, &state));
+    Assert::IsTrue(state);
+  }
+
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
     const std::wstring path = L"test_saved_filters.json";
     AppSettings settings;

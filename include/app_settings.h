@@ -3,6 +3,7 @@
 #ifndef LITE_PROC_MANAGER_APP_SETTINGS_H_
 #define LITE_PROC_MANAGER_APP_SETTINGS_H_
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -82,6 +83,17 @@ class AppSettings {
       L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
   static constexpr const wchar_t* kAutoStartRegistryValueName =
       L"LiteProcManager";
+
+  // True when an autostart command line launches executable_path (quoted or
+  // bare, compared case-insensitively).
+  static bool AutoStartCommandTargetsExecutable(
+      const std::wstring& command, const std::wstring& executable_path);
+  // Runs apply(desired). Reports the state the UI must show: desired on
+  // success, otherwise whatever query() says is really in effect.
+  static bool TryApplyAutoStart(bool desired,
+                                const std::function<bool(bool)>& apply,
+                                const std::function<bool()>& query,
+                                bool* resulting_state);
 
   static bool IsAutoStartConfigured();
   static bool SetAutoStart(bool enable);

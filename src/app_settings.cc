@@ -703,16 +703,53 @@ bool AppSettings::SetAutoStart(bool enable) {
                       kAutoStartRegistryValueName);
 }
 
+bool AppSettings::AutoStartCommandTargetsExecutable(
+    const std::wstring& command, const std::wstring& executable_path) {
+  if (command.empty() || executable_path.empty()) return false;
+  std::wstring target;
+  if (command[0] == L'"') {
+    const size_t closing = command.find(L'"', 1);
+    if (closing == std::wstring::npos) return false;
+    target = command.substr(1, closing - 1);
+  } else {
+    target = command;
+  }
+  return CompareStringOrdinal(
+             target.c_str(), static_cast<int>(target.size()),
+             executable_path.c_str(), static_cast<int>(executable_path.size()),
+             TRUE) == CSTR_EQUAL;
+}
+
 bool AppSettings::IsAutoStartConfigured(const wchar_t* subkey,
                                         const wchar_t* value_name) {
   if (!subkey || !value_name) return false;
 
-  wchar_t path[MAX_PATH * 2] = {0};
-  DWORD size = sizeof(path);
-  LSTATUS status = RegGetValueW(
-      HKEY_CURRENT_USER, subkey, value_name, RRF_RT_REG_SZ, nullptr,
-      path, &size);
-  return (status == ERROR_SUCCESS && path[0] != L'\0');
+  DWORD size = 0;
+  if (RegGetValueW(HKEY_CURRENT_USER, subkey, value_name, RRF_RT_REG_SZ,
+                   nullptr, nullptr, &size) != ERROR_SUCCESS ||
+      size < sizeof(wchar_t) || size > 64 * 1024) {
+    return false;
+  }
+  std::wstring command(size / sizeof(wchar_t), L'\0');
+  if (RegGetValueW(HKEY_CURRENT_USER, subkey, value_name, RRF_RT_REG_SZ,
+                   nullptr, command.data(), &size) != ERROR_SUCCESS) {
+    return false;
+  }
+  command.resize(wcsnlen(command.c_str(), command.size()));
+
+  // A value that points at a moved or replaced executable would not start
+  // this copy at logon, so it is not reported as configured.
+  const auto executable_path = GetExecutablePath();
+  return executable_path &&
+         AutoStartCommandTargetsExecutable(command, *executable_path);
+}
+
+bool AppSettings::TryApplyAutoStart(
+    bool desired, const std::function<bool(bool)>& apply,
+    const std::function<bool()>& query, bool* resulting_state) {
+  const bool applied = apply(desired);
+  *resulting_state = applied ? desired : query();
+  return applied;
 }
 
 bool AppSettings::SetAutoStart(bool enable, const wchar_t* subkey,

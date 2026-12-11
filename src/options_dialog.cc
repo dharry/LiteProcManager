@@ -375,6 +375,25 @@ void OptionsDialog::OnDeleteExcludedProcess() {
 }
 
 void OptionsDialog::OnSave() {
+  // Apply the registry change first; only a confirmed change may close the
+  // dialog as successful.
+  const bool desired_auto_start =
+      (SendMessageW(chk_auto_start_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+  bool actual_auto_start = false;
+  if (!AppSettings::TryApplyAutoStart(
+          desired_auto_start,
+          [](bool enable) { return AppSettings::SetAutoStart(enable); },
+          [] { return AppSettings::IsAutoStartConfigured(); },
+          &actual_auto_start)) {
+    settings_.auto_start = actual_auto_start;
+    SendMessageW(chk_auto_start_, BM_SETCHECK,
+                 actual_auto_start ? BST_CHECKED : BST_UNCHECKED, 0);
+    MessageBoxW(dlg_hwnd_, LanguageManager::GetString(StringId::kMsgAutoStartFailed),
+                LanguageManager::GetString(StringId::kAppTitle), MB_OK | MB_ICONERROR);
+    confirmed_ = false;
+    return;
+  }
+
   int lang_sel = static_cast<int>(SendMessageW(combo_lang_, CB_GETCURSEL, 0, 0));
   if (lang_sel == 1) settings_.language = AppLanguage::kJapanese;
   else if (lang_sel == 2) settings_.language = AppLanguage::kEnglish;
@@ -390,7 +409,6 @@ void OptionsDialog::OnSave() {
   settings_.always_on_top = (SendMessageW(chk_always_top_, BM_GETCHECK, 0, 0) == BST_CHECKED);
   settings_.minimize_to_tray = (SendMessageW(chk_tray_, BM_GETCHECK, 0, 0) == BST_CHECKED);
   settings_.auto_start = (SendMessageW(chk_auto_start_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-  AppSettings::SetAutoStart(settings_.auto_start);
 
   // Excluded Processes from listview
   std::vector<std::wstring> new_excluded;
@@ -435,7 +453,7 @@ LRESULT OptionsDialog::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM 
         return TRUE;
       } else if (id == IDOK || id == IDC_OPT_BTN_OK) {
         OnSave();
-        EndDialog(hwnd, IDOK);
+        if (confirmed_) EndDialog(hwnd, IDOK);
         return TRUE;
       } else if (id == IDCANCEL || id == IDC_OPT_BTN_CANCEL) {
         confirmed_ = false;

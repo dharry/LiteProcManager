@@ -90,6 +90,7 @@ enum class StringId {
   kConfirmRestartTheme,
   kRestartNoticeTitle,
   kMsgRestartFailed,
+  kMsgAutoStartFailed,
   kMsgSingleInstanceFailed,
   kMsgConfirmExit,
   // Options Dialog
