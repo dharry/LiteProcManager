@@ -1775,6 +1775,49 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsTrue(reloaded.SaveSettingsTo(path));
   }
 
+  TEST_METHOD(ConfigPath_UnresolvedLocationNeverUsesWorkingDirectory) {
+    const wchar_t* name = L"lpm_unresolved_probe.json";
+    {
+      std::ofstream file(name, std::ios::binary | std::ios::trunc);
+      file << "{}";
+    }
+    struct Cleanup {
+      const wchar_t* path;
+      ~Cleanup() { DeleteFileW(path); }
+    } cleanup{name};
+
+    // No AppData and no usable executable path: nothing may be resolved,
+    // even though a same-named file exists in the working directory.
+    Assert::IsTrue(AppSettings::ResolveConfigPath(
+                       std::nullopt, std::nullopt, name, name).empty());
+    Assert::IsTrue(AppSettings::ResolveConfigPath(
+                       std::wstring{L"LiteProcManager.exe"}, std::nullopt,
+                       name, name).empty());
+    Assert::IsTrue(AppSettings::ResolveConfigPath(
+                       std::nullopt, std::wstring{}, name, name).empty());
+
+    // With an AppData directory the path is resolved under it.
+    const std::wstring resolved = AppSettings::ResolveConfigPath(
+        std::nullopt, std::wstring{L"C:\\lpm_no_such_dir"}, L"x.json", L"y.json");
+    Assert::AreEqual(std::wstring{L"C:\\lpm_no_such_dir\\x.json"}, resolved);
+
+    // An unresolved location blocks reads and writes.
+    AppSettings settings;
+    Assert::IsFalse(settings.SaveSettingsTo(L""));
+    Assert::IsFalse(settings.SaveMonitorRulesTo(L""));
+    Assert::IsTrue(GetFileAttributesW(L"x.json") == INVALID_FILE_ATTRIBUTES);
+    std::ifstream file(name, std::ios::binary);
+    const std::string contents{std::istreambuf_iterator<char>(file), {}};
+    Assert::AreEqual(std::string{"{}"}, contents);
+  }
+
+  TEST_METHOD(ExecutablePath_IsAbsoluteAndUntruncated) {
+    const auto path = AppSettings::GetExecutablePath();
+    Assert::IsTrue(path.has_value());
+    Assert::IsTrue(path->size() > 3 && (*path)[1] == L':');
+    Assert::IsTrue(GetFileAttributesW(path->c_str()) != INVALID_FILE_ATTRIBUTES);
+  }
+
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
     const std::wstring path = L"test_saved_filters.json";
     AppSettings settings;

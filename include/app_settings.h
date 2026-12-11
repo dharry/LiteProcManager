@@ -93,9 +93,20 @@ class AppSettings {
   static std::wstring GetSettingsJsonPath();
   static std::wstring GetMonitorRulesJsonPath();
 
+  // Absolute path of the running executable. Retries with larger buffers when
+  // the path is truncated; nullopt when it cannot be determined.
+  static std::optional<std::wstring> GetExecutablePath();
+  // Resolves a configuration file next to the executable, then under AppData.
+  // Returns an empty string when neither location is known, so that callers
+  // neither read from nor write to the working directory.
+  static std::wstring ResolveConfigPath(
+      const std::optional<std::wstring>& executable_path,
+      const std::optional<std::wstring>& app_data_directory,
+      const wchar_t* file_name, const wchar_t* legacy_file_name);
+
  private:
   bool settings_load_failed_ = false;
-  static std::wstring GetAppDataDirectory();
+  static std::optional<std::wstring> GetAppDataDirectory();
 };
 
 }  // namespace lite_proc_manager

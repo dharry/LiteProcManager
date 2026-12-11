@@ -89,6 +89,7 @@ std::optional<std::wstring> ReadUtf8File(const std::wstring& path) {
 }
 
 bool WriteUtf8File(const std::wstring& path, const std::wstring& wide_content) {
+  if (path.empty()) return false;
   if (wide_content.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
     return false;
   }
@@ -212,70 +213,68 @@ std::optional<ProcessSnapshotOptions> AppSettings::GetProcessSnapshotOptions(
   return options;
 }
 
-std::wstring AppSettings::GetAppDataDirectory() {
+std::optional<std::wstring> AppSettings::GetExecutablePath() {
+  std::wstring path(MAX_PATH, L'\0');
+  for (int attempt = 0; attempt < 8; ++attempt) {
+    const DWORD length = GetModuleFileNameW(
+        nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0) return std::nullopt;
+    if (length < path.size()) {
+      path.resize(length);
+      return path;
+    }
+    if (path.size() > std::numeric_limits<DWORD>::max() / 2) break;
+    path.assign(path.size() * 2, L'\0');
+  }
+  return std::nullopt;
+}
+
+std::optional<std::wstring> AppSettings::GetAppDataDirectory() {
   wchar_t app_data[MAX_PATH];
   if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, app_data))) {
     std::wstring dir = std::wstring(app_data) + L"\\LiteProcManager";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
   }
-  return L".";
+  return std::nullopt;
+}
+
+std::wstring AppSettings::ResolveConfigPath(
+    const std::optional<std::wstring>& executable_path,
+    const std::optional<std::wstring>& app_data_directory,
+    const wchar_t* file_name, const wchar_t* legacy_file_name) {
+  const auto exists = [](const std::wstring& path) {
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+  };
+  if (executable_path) {
+    const size_t slash = executable_path->find_last_of(L'\\');
+    if (slash != std::wstring::npos && slash > 0) {
+      const std::wstring directory = executable_path->substr(0, slash);
+      const std::wstring local_path = directory + L"\\" + file_name;
+      if (exists(local_path)) return local_path;
+      const std::wstring legacy_local = directory + L"\\" + legacy_file_name;
+      if (exists(legacy_local)) return legacy_local;
+    }
+  }
+
+  // Never fall back to the working directory: an unresolved location means
+  // that the settings can be neither trusted nor written.
+  if (!app_data_directory || app_data_directory->empty()) return std::wstring{};
+  const std::wstring appdata_path = *app_data_directory + L"\\" + file_name;
+  if (exists(appdata_path)) return appdata_path;
+  const std::wstring legacy_appdata = *app_data_directory + L"\\" + legacy_file_name;
+  if (exists(legacy_appdata)) return legacy_appdata;
+  return appdata_path;
 }
 
 std::wstring AppSettings::GetSettingsJsonPath() {
-  wchar_t exe_path[MAX_PATH];
-  GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-  wchar_t* last_slash = wcsrchr(exe_path, L'\\');
-  if (last_slash) {
-    *last_slash = L'\0';
-    std::wstring local_path = std::wstring(exe_path) + L"\\LPMSettings.json";
-    if (GetFileAttributesW(local_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      return local_path;
-    }
-    std::wstring legacy_local = std::wstring(exe_path) + L"\\PMSettings.json";
-    if (GetFileAttributesW(legacy_local.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      return legacy_local;
-    }
-  }
-
-  std::wstring appdata_path = GetAppDataDirectory() + L"\\LPMSettings.json";
-  if (GetFileAttributesW(appdata_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-    return appdata_path;
-  }
-  std::wstring legacy_appdata = GetAppDataDirectory() + L"\\PMSettings.json";
-  if (GetFileAttributesW(legacy_appdata.c_str()) != INVALID_FILE_ATTRIBUTES) {
-    return legacy_appdata;
-  }
-
-  return appdata_path;
+  return ResolveConfigPath(GetExecutablePath(), GetAppDataDirectory(),
+                           L"LPMSettings.json", L"PMSettings.json");
 }
 
 std::wstring AppSettings::GetMonitorRulesJsonPath() {
-  wchar_t exe_path[MAX_PATH];
-  GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-  wchar_t* last_slash = wcsrchr(exe_path, L'\\');
-  if (last_slash) {
-    *last_slash = L'\0';
-    std::wstring local_path = std::wstring(exe_path) + L"\\LPMMonitorRules.json";
-    if (GetFileAttributesW(local_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      return local_path;
-    }
-    std::wstring legacy_local = std::wstring(exe_path) + L"\\PMMonitorRules.json";
-    if (GetFileAttributesW(legacy_local.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      return legacy_local;
-    }
-  }
-
-  std::wstring appdata_path = GetAppDataDirectory() + L"\\LPMMonitorRules.json";
-  if (GetFileAttributesW(appdata_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-    return appdata_path;
-  }
-  std::wstring legacy_appdata = GetAppDataDirectory() + L"\\PMMonitorRules.json";
-  if (GetFileAttributesW(legacy_appdata.c_str()) != INVALID_FILE_ATTRIBUTES) {
-    return legacy_appdata;
-  }
-
-  return appdata_path;
+  return ResolveConfigPath(GetExecutablePath(), GetAppDataDirectory(),
+                           L"LPMMonitorRules.json", L"PMMonitorRules.json");
 }
 
 AppSettings AppSettings::Load() {
@@ -733,11 +732,9 @@ bool AppSettings::SetAutoStart(bool enable, const wchar_t* subkey,
 
   LSTATUS status = ERROR_SUCCESS;
   if (enable) {
-    wchar_t exe_path[MAX_PATH * 2] = {0};
-    DWORD len = GetModuleFileNameW(
-        nullptr, exe_path, static_cast<DWORD>(std::size(exe_path)));
-    if (len > 0 && len < std::size(exe_path)) {
-      std::wstring cmd = L"\"" + std::wstring(exe_path) + L"\"";
+    const auto exe_path = GetExecutablePath();
+    if (exe_path) {
+      std::wstring cmd = L"\"" + *exe_path + L"\"";
       status = RegSetValueExW(
           hkey, value_name, 0, REG_SZ,
           reinterpret_cast<const BYTE*>(cmd.c_str()),
