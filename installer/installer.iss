@@ -1,7 +1,23 @@
 #define MyAppName "LiteProcManager"
 #define MyAppPublisher "LiteProcManager"
 #define MyAppExeName "LiteProcManager.exe"
-#define MyAppVersion Trim(FileRead(FileOpen(SourcePath + "..\VERSION")))
+; VersionFile and AppBinDir can be overridden on the ISCC command line
+; (/DVersionFile=... /DAppBinDir=...) so that the check below can be tested
+; in isolation.
+#ifndef VersionFile
+  #define VersionFile SourcePath + "..\VERSION"
+#endif
+#ifndef AppBinDir
+  #define AppBinDir SourcePath + "..\bin\Release"
+#endif
+#define MyAppVersion Trim(FileRead(FileOpen(VersionFile)))
+
+; Refuse to package an executable whose file version differs from VERSION, so
+; that running ISCC alone after a version bump cannot ship a stale build.
+#define MyExeFileVersion GetVersionNumbersString(AppBinDir + "\" + MyAppExeName)
+#if MyExeFileVersion != MyAppVersion + ".0"
+  #error LiteProcManager.exe file version does not match VERSION. Rebuild the application before creating the installer.
+#endif
 
 [Setup]
 AppId={{B3B9B2F0-3E7E-4C2B-9B0E-6C7B7A6E9C11}
@@ -34,7 +50,7 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\bin\Release\LiteProcManager.exe"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#AppBinDir}\LiteProcManager.exe"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
