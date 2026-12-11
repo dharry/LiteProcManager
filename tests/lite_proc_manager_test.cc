@@ -19,6 +19,7 @@
 #include "../include/monitor_rule.h"
 #include "../include/monitor_service.h"
 #include "../include/native_types.h"
+#include "../include/tray_policy.h"
 #include "../include/process_item.h"
 #include "../include/process_export.h"
 #include "../include/process_snapshot_service.h"
@@ -1915,6 +1916,27 @@ TEST_CLASS(AuditFixRegressionTests) {
     shown.clear();
     service.CheckProcesses(procs, reinterpret_cast<HWND>(1));
     Assert::AreEqual(0ULL, shown.size());
+  }
+
+  TEST_METHOD(TrayPolicy_AlwaysLeavesUserAWayBack) {
+    // Hiding is only allowed while the tray icon is registered.
+    Assert::IsTrue(ChooseMinimizeAction(true) == MinimizeAction::kHideToTray);
+    Assert::IsTrue(ChooseMinimizeAction(false) == MinimizeAction::kNormalMinimize);
+
+    // After TaskbarCreated: hidden window + failed re-registration -> show it.
+    Assert::IsTrue(ShouldRestoreWindowAfterTrayRecreate(true, false));
+    Assert::IsFalse(ShouldRestoreWindowAfterTrayRecreate(true, true));
+    Assert::IsFalse(ShouldRestoreWindowAfterTrayRecreate(false, false));
+    Assert::IsFalse(ShouldRestoreWindowAfterTrayRecreate(false, true));
+
+    // Every (registered, hidden) state keeps either a visible window or an icon.
+    for (bool hidden : {false, true}) {
+      for (bool registered : {false, true}) {
+        const bool window_stays_hidden =
+            hidden && !ShouldRestoreWindowAfterTrayRecreate(hidden, registered);
+        Assert::IsTrue(!window_stays_hidden || registered);
+      }
+    }
   }
 
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {

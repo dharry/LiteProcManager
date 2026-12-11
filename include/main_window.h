@@ -21,6 +21,7 @@
 #include "app_settings.h"
 #include "icon_helper.h"
 #include "monitor_service.h"
+#include "tray_policy.h"
 #include "performance_view.h"
 #include "process_item.h"
 #include "process_snapshot_service.h"
@@ -140,6 +141,8 @@ class MainWindow {
   void OpenColumnSelectorDialog();
   static LRESULT CALLBACK HeaderSubclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
                                              UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
+  bool RegisterTrayIcon();
+  void OnTaskbarCreated();
   void UpdateTrayTooltip();
   void ShowTrayContextMenu();
   void MinimizeToTray();
@@ -213,6 +216,8 @@ class MainWindow {
   HWND tooltip_hwnd_{nullptr};
 
   NOTIFYICONDATAW notify_icon_data_{0};
+  bool tray_icon_registered_{false};
+  UINT taskbar_created_message_{0};
   HMENU context_menu_{nullptr};
   HMENU tray_menu_{nullptr};
   HMENU service_context_menu_{nullptr};

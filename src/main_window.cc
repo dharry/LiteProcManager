@@ -1039,10 +1039,8 @@ void MainWindow::InitializeComponents() {
   notify_icon_data_.hIcon = tray_icon ? tray_icon : icon_helper_.GetDefaultIcon();
   wcscpy_s(notify_icon_data_.szTip, L"LiteProcManager");
 
-  Shell_NotifyIconW(NIM_ADD, &notify_icon_data_);
-
-  notify_icon_data_.uVersion = NOTIFYICON_VERSION_4;
-  Shell_NotifyIconW(NIM_SETVERSION, &notify_icon_data_);
+  taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
+  RegisterTrayIcon();
   UpdateTrayTooltip();
 
   // 6. Condition Filter Controls (2nd toolbar row, y=44)
@@ -2621,6 +2619,27 @@ void MainWindow::ShowTrayContextMenu() {
   PostMessageW(hwnd_, WM_NULL, 0, 0);
 }
 
+bool MainWindow::RegisterTrayIcon() {
+  // Drop leftovers such as NIF_INFO so that re-adding never shows a balloon.
+  notify_icon_data_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+  tray_icon_registered_ = Shell_NotifyIconW(NIM_ADD, &notify_icon_data_) != FALSE;
+  if (tray_icon_registered_) {
+    notify_icon_data_.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &notify_icon_data_);
+  }
+  return tray_icon_registered_;
+}
+
+void MainWindow::OnTaskbarCreated() {
+  RegisterTrayIcon();
+  if (ShouldRestoreWindowAfterTrayRecreate(!IsWindowVisible(hwnd_),
+                                           tray_icon_registered_)) {
+    RestoreFromTray();
+  } else if (tray_icon_registered_) {
+    UpdateTrayTooltip();
+  }
+}
+
 void MainWindow::MinimizeToTray() {
   ShowWindow(hwnd_, SW_HIDE);
   notify_icon_data_.uFlags |= NIF_INFO;
@@ -3687,6 +3706,10 @@ typedef struct tagUAHMENUITEMDRAW {
 }  // namespace
 
 LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+  if (taskbar_created_message_ != 0 && msg == taskbar_created_message_) {
+    OnTaskbarCreated();
+    return 0;
+  }
   switch (msg) {
     case WM_NCPAINT:
     case WM_NCACTIVATE: {
@@ -3783,7 +3806,8 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       int w = LOWORD(lparam);
       int h = HIWORD(lparam);
 
-      if (wparam == SIZE_MINIMIZED && settings_.minimize_to_tray) {
+      if (wparam == SIZE_MINIMIZED && settings_.minimize_to_tray &&
+          ChooseMinimizeAction(tray_icon_registered_) == MinimizeAction::kHideToTray) {
         MinimizeToTray();
         return 0;
       }
