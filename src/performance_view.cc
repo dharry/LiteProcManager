@@ -5,6 +5,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <limits>
 #include <array>
 #include <cmath>
 #include <utility>
@@ -1202,12 +1203,11 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
   if (graph_rc.bottom - graph_rc.top > 12 &&
       graph_rc.right - graph_rc.left > 12) {
-    std::array<double, 60> buf{};
-    const size_t n =
-        snapshot_->memory_usage_history.CopyTo(buf.data(), buf.size());
+    const auto graph = PerformanceDataService::BuildCpuGraphSeries(
+        snapshot_->memory_usage_history, snapshot_->cpu_sample_times);
     PerformanceGraphRenderer::DrawTimeSeriesGraph(
-        hdc, graph_rc, buf.data(), n,
-        snapshot_->memory_usage_history.Capacity(), 100.0, mem_style);
+        hdc, graph_rc, graph.data(), graph.size(), graph.size(), 100.0,
+        mem_style);
   }
 
   const int comp_label_top = graph_bottom + kCompGapTop;
@@ -1315,21 +1315,24 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
   if (graph_rc.bottom - graph_rc.top > 12 &&
       graph_rc.right - graph_rc.left > 12) {
-    std::array<double, 60> recv_buf{};
-    std::array<double, 60> send_buf{};
-    size_t count = 0;
-    size_t capacity = 60;
+    std::array<double, 61> recv_graph;
+    std::array<double, 61> send_graph;
+    recv_graph.fill(std::numeric_limits<double>::quiet_NaN());
+    send_graph.fill(std::numeric_limits<double>::quiet_NaN());
     if (history) {
-      const size_t recv_n =
-          history->recv_bps_history.CopyTo(recv_buf.data(), recv_buf.size());
-      const size_t send_n =
-          history->send_bps_history.CopyTo(send_buf.data(), send_buf.size());
-      count = std::min(recv_n, send_n);
-      capacity = history->recv_bps_history.Capacity();
+      // Measure from the latest overall sample so that a period without
+      // network data appears as a gap at the right edge.
+      const auto newest = snapshot_->cpu_sample_times.Empty()
+                              ? history->sample_times.Latest()
+                              : snapshot_->cpu_sample_times.Latest();
+      recv_graph = PerformanceDataService::BuildGraphSeries(
+          history->recv_bps_history, history->sample_times, newest);
+      send_graph = PerformanceDataService::BuildGraphSeries(
+          history->send_bps_history, history->sample_times, newest);
     }
     PerformanceGraphRenderer::DrawTimeSeriesGraph(
-        hdc, graph_rc, recv_buf.data(), count, capacity, scale_bps, net_style,
-        send_buf.data());
+        hdc, graph_rc, recv_graph.data(), recv_graph.size(), recv_graph.size(),
+        scale_bps, net_style, send_graph.data());
   }
 
   const int stats_top = graph_bottom + kStatsTopGap;

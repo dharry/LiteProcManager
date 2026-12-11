@@ -135,6 +135,8 @@ struct NetworkAdapterHistory {
   uint64_t luid_value{0};
   RingBuffer<double, 60> send_bps_history;
   RingBuffer<double, 60> recv_bps_history;
+  // Observation time of each entry above; failed queries add no entry.
+  RingBuffer<std::chrono::steady_clock::time_point, 60> sample_times;
 };
 
 struct PerformanceSnapshot {
@@ -144,6 +146,8 @@ struct PerformanceSnapshot {
   bool network_sample_available{false};
   std::vector<NetworkAdapterSample> network_adapters;
   RingBuffer<double, 60> cpu_overall_history;
+  // Observation times shared by the CPU and memory histories, which are
+  // always appended together.
   RingBuffer<std::chrono::steady_clock::time_point, 60> cpu_sample_times;
   std::vector<RingBuffer<double, 60>> cpu_core_histories;
   RingBuffer<double, 60> memory_usage_history;

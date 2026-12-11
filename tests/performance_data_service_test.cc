@@ -15,6 +15,14 @@ namespace LiteProcManagerTests {
 
 TEST_CLASS(PerformanceDataServiceTests) {
  public:
+  static NetworkAdapterSample MakeAdapter(uint64_t luid, double send, double recv) {
+    NetworkAdapterSample adapter;
+    adapter.luid_value = luid;
+    adapter.send_bps = send;
+    adapter.recv_bps = recv;
+    return adapter;
+  }
+
   TEST_METHOD(UpdateCoreHistories_ShouldResizeAndAccumulateUpTo60Samples) {
     std::vector<RingBuffer<double, 60>> histories;
     for (int step = 0; step < 65; ++step) {
@@ -112,6 +120,50 @@ TEST_CLASS(PerformanceDataServiceTests) {
     Assert::AreEqual(30.0, graph[55], 0.001);
     Assert::IsTrue(std::isnan(graph[59]));
     Assert::AreEqual(40.0, graph.back(), 0.001);
+  }
+
+  TEST_METHOD(BuildGraphSeries_ShouldDropStaleSamplesAndShowFailureGaps) {
+    using namespace std::chrono;
+    const auto t0 = steady_clock::time_point{} + hours(1);
+
+    // Sleep/resume: five samples with a 5 minute hole. Only the post-resume
+    // samples are within 60 seconds; the old ones must not sit next to them.
+    PerformanceSnapshot snapshot;
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{MakeAdapter(1, 100.0, 200.0)}, snapshot, t0);
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{MakeAdapter(1, 110.0, 210.0)}, snapshot, t0 + seconds(1));
+    const auto resumed = t0 + minutes(5);
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{MakeAdapter(1, 300.0, 400.0)}, snapshot, resumed);
+    const auto& history = snapshot.network_histories.front();
+    auto series = PerformanceDataService::BuildGraphSeries(
+        history.recv_bps_history, history.sample_times, resumed);
+    Assert::AreEqual(400.0, series.back(), 0.001);
+    size_t finite = 0;
+    for (double v : series) finite += std::isfinite(v) ? 1 : 0;
+    Assert::AreEqual(static_cast<size_t>(1), finite);
+
+    // Query failures for 3 seconds leave a gap, not adjacent old data.
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{MakeAdapter(1, 310.0, 410.0)}, snapshot, resumed + seconds(1));
+    PerformanceDataService::UpdateNetworkSample(std::nullopt, snapshot, resumed + seconds(2));
+    PerformanceDataService::UpdateNetworkSample(std::nullopt, snapshot, resumed + seconds(3));
+    PerformanceDataService::UpdateNetworkSample(
+        std::vector<NetworkAdapterSample>{MakeAdapter(1, 330.0, 430.0)}, snapshot, resumed + seconds(4));
+    const auto& h2 = snapshot.network_histories.front();
+    series = PerformanceDataService::BuildGraphSeries(
+        h2.recv_bps_history, h2.sample_times, resumed + seconds(4));
+    Assert::AreEqual(430.0, series[60], 0.001);
+    Assert::IsTrue(std::isnan(series[59]));
+    Assert::IsTrue(std::isnan(series[58]));
+    Assert::AreEqual(410.0, series[57], 0.001);
+    Assert::AreEqual(400.0, series[56], 0.001);
+
+    // A reference older than a sample never indexes out of range.
+    series = PerformanceDataService::BuildGraphSeries(
+        h2.recv_bps_history, h2.sample_times, resumed);
+    Assert::AreEqual(430.0, series[60], 0.001);
   }
 
   TEST_METHOD(LiveSample_ShouldPopulateHistoriesAndStaticInfo) {

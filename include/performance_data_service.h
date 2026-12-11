@@ -3,6 +3,8 @@
 #ifndef LITE_PROC_MANAGER_PERFORMANCE_DATA_SERVICE_H_
 #define LITE_PROC_MANAGER_PERFORMANCE_DATA_SERVICE_H_
 
+#include <array>
+#include <chrono>
 #include <optional>
 #include <vector>
 
@@ -26,17 +28,26 @@ class PerformanceDataService {
       const RingBuffer<double, 60>& values,
       const RingBuffer<std::chrono::steady_clock::time_point, 60>& times);
 
+  // Same layout, measured back from `newest` instead of the last sample, so
+  // that series with different sampling gaps share one time axis.
+  static std::array<double, 61> BuildGraphSeries(
+      const RingBuffer<double, 60>& values,
+      const RingBuffer<std::chrono::steady_clock::time_point, 60>& times,
+      std::chrono::steady_clock::time_point newest);
+
   static void UpdateCoreHistories(
       const std::vector<double>& per_core_usage,
       std::vector<RingBuffer<double, 60>>* core_histories);
 
   static void UpdateNetworkSample(
       std::optional<std::vector<NetworkAdapterSample>> sample,
-      PerformanceSnapshot& snapshot);
+      PerformanceSnapshot& snapshot,
+      std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
   static void UpdateNetworkHistories(
       const std::vector<NetworkAdapterSample>& adapters,
-      std::vector<NetworkAdapterHistory>* histories);
+      std::vector<NetworkAdapterHistory>* histories,
+      std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
  private:
   CpuPerformanceCollector cpu_collector_;

@@ -363,8 +363,20 @@ void PerformanceGraphRenderer::DrawTimeSeriesGraph(
       ScopedPen secondary_pen(CreatePen(PS_DASH, 1, style.secondary_line));
       if (secondary_pen.Get()) {
         ScopedSelectObject select_pen(hdc, secondary_pen.Get());
-        Polyline(hdc, secondary_points.data(),
-                 static_cast<int>(secondary_points.size()));
+        // Missing samples break the line instead of dropping it to zero.
+        size_t secondary_run_start = 0;
+        for (size_t i = 0; i <= draw_count; ++i) {
+          if (i < draw_count && std::isfinite(secondary_values[offset + i])) continue;
+          const size_t run_count = i - secondary_run_start;
+          if (run_count == 1) {
+            const POINT& point = secondary_points[secondary_run_start];
+            SetPixelV(hdc, point.x, point.y, style.secondary_line);
+          } else if (run_count > 1) {
+            Polyline(hdc, secondary_points.data() + secondary_run_start,
+                     static_cast<int>(run_count));
+          }
+          secondary_run_start = i + 1;
+        }
       }
     }
   }
