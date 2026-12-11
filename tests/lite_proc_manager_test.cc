@@ -27,7 +27,7 @@
 #include "../include/single_instance.h"
 #include "../include/tsv_helper.h"
 #include "../include/url_helper.h"
-#include "../include/version.h"
+#include "lite_proc_manager_version.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using namespace lite_proc_manager;

@@ -2,7 +2,7 @@
 
 #include <windows.h>
 #include "../include/resource.h"
-#include "../include/version.h"
+#include "lite_proc_manager_version.h"
 
 #pragma code_page(65001)
 

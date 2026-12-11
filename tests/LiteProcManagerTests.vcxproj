@@ -135,6 +135,7 @@
   <ItemGroup>
     <ResourceCompile Include="..\src\resource.rc" />
   </ItemGroup>
+  <Import Project="..\Version.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>

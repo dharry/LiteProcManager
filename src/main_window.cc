@@ -29,7 +29,7 @@
 #include "saved_filter_dialog.h"
 #include "theme_manager.h"
 #include "url_helper.h"
-#include "version.h"
+#include "lite_proc_manager_version.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "ole32.lib")

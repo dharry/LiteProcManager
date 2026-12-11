@@ -7,6 +7,7 @@
 AppId={{B3B9B2F0-3E7E-4C2B-9B0E-6C7B7A6E9C11}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}.0
 AppPublisher={#MyAppPublisher}
 DefaultDirName={userappdata}\Programs\{#MyAppName}
 DisableDirPage=yes

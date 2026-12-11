@@ -1,0 +1,25 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <VersionOutput>$(IntDir)version</VersionOutput>
+    <VersionScript>$(MSBuildThisFileDirectory)scripts\generate-version.ps1</VersionScript>
+  </PropertyGroup>
+  <ItemGroup>
+    <CustomBuild Include="$(MSBuildThisFileDirectory)VERSION">
+      <Message>Generating LiteProcManager version information</Message>
+      <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(VersionScript)" -OutputDirectory "$(VersionOutput)"</Command>
+      <AdditionalInputs>$(VersionScript);$(MSBuildThisFileDirectory)src\resource.manifest.in;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs>$(VersionOutput)\lite_proc_manager_version.h;$(VersionOutput)\resource.manifest</Outputs>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(VersionOutput);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(VersionOutput);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Manifest Condition="'$(ConfigurationType)'=='Application'">
+      <AdditionalManifestFiles>$(VersionOutput)\resource.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+</Project>

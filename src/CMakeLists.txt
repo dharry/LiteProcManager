@@ -29,7 +29,7 @@ set(SOURCES
     resource.rc
 )
 
-add_executable(LiteProcManager WIN32 ${SOURCES})
+add_executable(LiteProcManager WIN32 ${SOURCES} "${version_dir}/resource.manifest")
 
 target_include_directories(LiteProcManager PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include

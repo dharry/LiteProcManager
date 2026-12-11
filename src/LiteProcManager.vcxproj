@@ -130,7 +130,6 @@
     <ClInclude Include="..\include\toast_window.h" />
     <ClInclude Include="..\include\tsv_helper.h" />
     <ClInclude Include="..\include\url_helper.h" />
-    <ClInclude Include="..\include\version.h" />
     <ClInclude Include="..\third_party\jsoncpp\include\json\json.h" />
   </ItemGroup>
   <ItemGroup>
@@ -165,6 +164,7 @@
   <ItemGroup>
     <ResourceCompile Include="resource.rc" />
   </ItemGroup>
+  <Import Project="..\Version.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>
