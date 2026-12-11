@@ -36,22 +36,31 @@ bool IsValidProcessColumnId(int id, const std::vector<ProcessColumnInfo>& defaul
                      [id](const ProcessColumnInfo& c) { return static_cast<int>(c.id) == id; });
 }
 
-std::wstring ReadUtf8File(const std::wstring& path) {
+// An empty value represents a missing file. nullopt represents a read error.
+std::optional<std::wstring> ReadUtf8File(const std::wstring& path) {
   std::ifstream file(path, std::ios::binary);
-  if (!file.is_open()) return L"";
+  if (!file.is_open()) {
+    if (path.empty()) return std::wstring{};
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      const DWORD error = GetLastError();
+      if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+        return std::wstring{};
+      }
+    }
+    return std::nullopt;
+  }
 
   file.seekg(0, std::ios::end);
   std::streamoff file_size = file.tellg();
   if (file_size <= 0 || file_size > kMaximumJsonFileBytes) {
-    return L"";
+    return std::nullopt;
   }
   file.seekg(0, std::ios::beg);
 
   std::string utf8_content(static_cast<size_t>(file_size), '\0');
   if (!file.read(utf8_content.data(), file_size)) {
-    return L"";
+    return std::nullopt;
   }
-  if (utf8_content.empty()) return L"";
 
   // Strip UTF-8 BOM if present
   if (utf8_content.size() >= 3 &&
@@ -62,19 +71,19 @@ std::wstring ReadUtf8File(const std::wstring& path) {
   }
 
   if (utf8_content.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
-    return L"";
+    return std::nullopt;
   }
 
   int wlen = MultiByteToWideChar(
       CP_UTF8, MB_ERR_INVALID_CHARS, utf8_content.data(),
       static_cast<int>(utf8_content.size()), nullptr, 0);
-  if (wlen <= 0) return L"";
+  if (wlen <= 0) return std::nullopt;
 
   std::wstring wide_content(wlen, L'\0');
   if (MultiByteToWideChar(
           CP_UTF8, MB_ERR_INVALID_CHARS, utf8_content.data(),
           static_cast<int>(utf8_content.size()), wide_content.data(), wlen) != wlen) {
-    return L"";
+    return std::nullopt;
   }
   return wide_content;
 }
@@ -277,10 +286,12 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
   AppSettings settings;
 
   // 1. Load LPMSettings.json (General and Columns)
-  std::wstring settings_json_str = ReadUtf8File(settings_path);
+  const auto settings_json_str = ReadUtf8File(settings_path);
+  settings.settings_load_failed_ = !settings_json_str;
 
-  if (!settings_json_str.empty()) {
-    JsonValue root = JsonValue::Parse(settings_json_str);
+  if (settings_json_str && !settings_json_str->empty()) {
+    JsonValue root = JsonValue::Parse(*settings_json_str);
+    settings.settings_load_failed_ = !root.is_object();
     if (root.is_object()) {
       // General
       if (root.has_key(L"General")) {
@@ -475,10 +486,10 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
   }
 
   // 2. Load LPMMonitorRules.json (MonitorRules)
-  std::wstring rules_json_str = ReadUtf8File(rules_path);
+  const auto rules_json_str = ReadUtf8File(rules_path);
 
-  if (!rules_json_str.empty()) {
-    JsonValue rules_root = JsonValue::Parse(rules_json_str);
+  if (rules_json_str && !rules_json_str->empty()) {
+    JsonValue rules_root = JsonValue::Parse(*rules_json_str);
     if (rules_root.is_object() && rules_root.has_key(L"MonitorRules") && rules_root[L"MonitorRules"].is_array()) {
       const auto& rules_arr = rules_root[L"MonitorRules"].as_array();
       for (const auto& r_val : rules_arr) {
@@ -548,6 +559,8 @@ bool AppSettings::SaveSettings() const {
 }
 
 bool AppSettings::SaveSettingsTo(const std::wstring& path) const {
+  if (settings_load_failed_) return false;
+
   JsonObject root_obj;
 
   // General Object

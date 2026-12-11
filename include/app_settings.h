@@ -94,6 +94,7 @@ class AppSettings {
   static std::wstring GetMonitorRulesJsonPath();
 
  private:
+  bool settings_load_failed_ = false;
   static std::wstring GetAppDataDirectory();
 };
 

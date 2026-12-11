@@ -1741,6 +1741,40 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::AreEqual(filter.value, filter.ParseCondition().value().string_value);
   }
 
+  TEST_METHOD(SettingsLoadFailure_PreservesOriginalFile) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    Assert::IsTrue(length > 0 && length < MAX_PATH);
+    Assert::IsTrue(GetTempFileNameW(directory, L"lpm", 0, path) != 0);
+    struct Cleanup {
+      const wchar_t* path;
+      ~Cleanup() { DeleteFileW(path); }
+    } cleanup{path};
+
+    for (const auto& original : {std::string{}, std::string{"{"},
+                                 std::string{"[]"}, std::string(1, '\xff'),
+                                 std::string(4 * 1024 * 1024 + 1, ' ')}) {
+      {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file.write(original.data(), original.size());
+        Assert::IsTrue(file.good());
+      }
+      auto settings = AppSettings::LoadFrom(path, L"");
+      Assert::IsFalse(settings.SaveSettingsTo(path));
+      std::ifstream file(path, std::ios::binary);
+      Assert::IsTrue(file.is_open());
+      const std::string contents{std::istreambuf_iterator<char>(file), {}};
+      Assert::IsTrue(contents == original);
+    }
+
+    Assert::IsTrue(DeleteFileW(path) != FALSE);
+    auto first_run = AppSettings::LoadFrom(path, L"");
+    Assert::IsTrue(first_run.SaveSettingsTo(path));
+    auto reloaded = AppSettings::LoadFrom(path, L"");
+    Assert::IsTrue(reloaded.SaveSettingsTo(path));
+  }
+
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
     const std::wstring path = L"test_saved_filters.json";
     AppSettings settings;
