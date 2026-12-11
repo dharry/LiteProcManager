@@ -491,9 +491,15 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
     JsonValue rules_root = JsonValue::Parse(*rules_json_str);
     if (rules_root.is_object() && rules_root.has_key(L"MonitorRules") && rules_root[L"MonitorRules"].is_array()) {
       const auto& rules_arr = rules_root[L"MonitorRules"].as_array();
+      std::unordered_set<std::wstring> used_rule_ids;
       for (const auto& r_val : rules_arr) {
         MonitorRule rule;
         rule.id = r_val[L"Id"].as_string(rule.id);
+        // Cooldown state is keyed by rule ID, so IDs must be non-empty and
+        // unique. Keep the first occurrence and give later ones a new ID.
+        while (rule.id.empty() || !used_rule_ids.insert(rule.id).second) {
+          rule.id = MonitorRule::GenerateId();
+        }
         rule.name = r_val[L"Name"].as_string(L"");
         rule.enabled = r_val[L"Enabled"].as_bool(true);
 

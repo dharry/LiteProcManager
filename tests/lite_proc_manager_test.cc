@@ -7,6 +7,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1816,6 +1817,55 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsTrue(path.has_value());
     Assert::IsTrue(path->size() > 3 && (*path)[1] == L':');
     Assert::IsTrue(GetFileAttributesW(path->c_str()) != INVALID_FILE_ATTRIBUTES);
+  }
+
+  TEST_METHOD(MonitorRules_DuplicateOrEmptyIdsGetUniqueIds) {
+    const std::wstring rules_path = L"test_duplicate_rule_ids.json";
+    struct Cleanup {
+      const wchar_t* path;
+      ~Cleanup() { DeleteFileW(path); }
+    } cleanup{rules_path.c_str()};
+
+    AppSettings settings;
+    for (const wchar_t* id : {L"dup", L"dup", L"", L"unique"}) {
+      MonitorRule rule;
+      rule.id = id;
+      rule.target_pattern = L"test";
+      rule.level = rule.id == L"dup" && settings.monitor_rules.empty()
+                       ? EventLevel::kWarning : EventLevel::kCritical;
+      MonitorCondition cond;
+      cond.column_id = ProcessColumnId::kWorkingSet;
+      cond.op = ComparisonOperator::kGreaterThanOrEqual;
+      cond.numeric_value = 1024.0;
+      rule.conditions.push_back(cond);
+      settings.monitor_rules.push_back(rule);
+    }
+    Assert::IsTrue(settings.SaveMonitorRulesTo(rules_path));
+
+    const auto loaded = AppSettings::LoadFrom(L"", rules_path);
+    Assert::AreEqual(4ULL, loaded.monitor_rules.size());
+    std::set<std::wstring> ids;
+    for (const auto& rule : loaded.monitor_rules) {
+      Assert::IsFalse(rule.id.empty());
+      ids.insert(rule.id);
+    }
+    Assert::AreEqual(4ULL, ids.size());
+    Assert::AreEqual(std::wstring(L"dup"), loaded.monitor_rules[0].id);
+    Assert::AreEqual(std::wstring(L"unique"), loaded.monitor_rules[3].id);
+
+    // Two rules matching the same process both notify once, then both are
+    // suppressed by their own cooldown.
+    MonitorService service;
+    service.SetRules({loaded.monitor_rules[0], loaded.monitor_rules[1]});
+    auto proc = std::make_shared<ProcessItem>();
+    proc->name = L"test_app.exe";
+    proc->process_id = 4567;
+    proc->working_set = 1024ULL * 1024;
+    const std::vector<std::shared_ptr<ProcessItem>> procs = {proc};
+    const auto first = service.CheckProcesses(procs);
+    Assert::AreEqual(2ULL, first.size());
+    Assert::IsTrue(first[0].level != first[1].level);
+    Assert::AreEqual(0ULL, service.CheckProcesses(procs).size());
   }
 
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
