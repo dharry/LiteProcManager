@@ -729,6 +729,8 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
       nullptr, nullptr, instance_, this);
 
   if (!hwnd_) return false;
+  dpi_ = GetDpiForWindow(hwnd_);
+  if (dpi_ == 0) dpi_ = 96;
 
   HICON big_icon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR | LR_SHARED));
   HICON sm_icon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR | LR_SHARED));
@@ -2660,10 +2662,10 @@ void MainWindow::UpdateLanguageAndUI() {
 
   // 1. Re-create Fonts & Apply to Controls
   if (list_font_) DeleteObject(list_font_);
-  list_font_ = ThemeManager::CreateAppFont(settings_.list_font_name, settings_.list_font_size);
+  list_font_ = ThemeManager::CreateAppFont(settings_.list_font_name, settings_.list_font_size, false, dpi_);
 
   if (ui_font_) DeleteObject(ui_font_);
-  ui_font_ = ThemeManager::CreateAppFont(settings_.ui_font_name, settings_.ui_font_size);
+  ui_font_ = ThemeManager::CreateAppFont(settings_.ui_font_name, settings_.ui_font_size, false, dpi_);
 
   WPARAM ui_font_param = reinterpret_cast<WPARAM>(ui_font_ ? ui_font_ : GetStockObject(DEFAULT_GUI_FONT));
   WPARAM list_font_param = reinterpret_cast<WPARAM>(list_font_ ? list_font_ : GetStockObject(DEFAULT_GUI_FONT));
@@ -2672,6 +2674,7 @@ void MainWindow::UpdateLanguageAndUI() {
   SendMessageW(search_edit_, WM_SETFONT, ui_font_param, TRUE);
   SendMessageW(interval_combo_, WM_SETFONT, ui_font_param, TRUE);
   SendMessageW(tab_control_, WM_SETFONT, ui_font_param, TRUE);
+  SendMessageW(tab_control_, TCM_SETMINTABWIDTH, 0, Scale(88));
 
   InvalidateRect(search_edit_, nullptr, TRUE);
 
@@ -2880,8 +2883,59 @@ void MainWindow::UpdateLanguageAndUI() {
     RebuildServiceListViewColumns();
   }
   UpdateTabControlStates();
+  // Fonts may have changed size, so the stacked rows must be measured again.
+  RelayoutChildren();
   RefreshData();
   InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void MainWindow::RelayoutChildren() {
+  if (!hwnd_) return;
+  RECT rc{};
+  GetClientRect(hwnd_, &rc);
+  ResizeChildren(rc.right, rc.bottom);
+}
+
+MainLayoutMetrics MainWindow::MeasureLayoutMetrics() const {
+  MainLayoutMetrics metrics;
+  metrics.dpi = static_cast<int>(dpi_);
+
+  // Edits take whatever height they are given, so size them from the font;
+  // a drop-down combo sizes itself from the font, so measure it directly.
+  int control_height = 0;
+  if (HDC dc = GetDC(hwnd_)) {
+    HGDIOBJ old_font = SelectObject(
+        dc, ui_font_ ? static_cast<HGDIOBJ>(ui_font_) : GetStockObject(DEFAULT_GUI_FONT));
+    TEXTMETRICW tm{};
+    if (GetTextMetricsW(dc, &tm)) control_height = tm.tmHeight + Scale(8);
+    SelectObject(dc, old_font);
+    ReleaseDC(hwnd_, dc);
+  }
+  for (HWND combo : {interval_combo_, filter_col_combo_, filter_op_combo_}) {
+    RECT rc{};
+    if (combo && GetWindowRect(combo, &rc)) {
+      control_height = (std::max)(control_height, static_cast<int>(rc.bottom - rc.top));
+    }
+  }
+  metrics.control_height = control_height;
+
+  RECT item{};
+  if (tab_control_ && TabCtrl_GetItemRect(tab_control_, 0, &item)) {
+    metrics.tab_header_height = item.bottom;
+  }
+  return metrics;
+}
+
+void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested_rect) {
+  dpi_ = dpi ? dpi : 96;
+  if (suggested_rect) {
+    SetWindowPos(hwnd_, nullptr, suggested_rect->left, suggested_rect->top,
+                 suggested_rect->right - suggested_rect->left,
+                 suggested_rect->bottom - suggested_rect->top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+  // Recreates the fonts for the new DPI and lays the rows out again.
+  UpdateLanguageAndUI();
 }
 
 void MainWindow::ResizeChildren(int width, int height) {
@@ -2890,71 +2944,58 @@ void MainWindow::ResizeChildren(int width, int height) {
   int sb_height = sb_rc.bottom - sb_rc.top;
   if (sb_height <= 0) sb_height = 24;
 
-  // Layout Left Group (Row 1)
-  SetWindowPos(search_edit_, nullptr, 10, 8, 244, 24, SWP_NOZORDER);
-  SetWindowPos(interval_combo_, nullptr, 262, 8, 80, 200, SWP_NOZORDER);
-  SetWindowPos(btn_tree_, nullptr, 350, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_columns_, nullptr, 386, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_restart_admin_, nullptr, 422, 7, 32, 26, SWP_NOZORDER);
+  const MainLayout layout = ComputeMainLayout(width, MeasureLayoutMetrics());
+  const auto place = [](HWND hwnd, const LayoutRect& r, int height_override = 0) {
+    if (!hwnd) return;
+    SetWindowPos(hwnd, nullptr, r.x, r.y, r.width,
+                 height_override > 0 ? height_override : r.height, SWP_NOZORDER);
+  };
 
-  SetWindowPos(window_picker_, nullptr, 458, 7, 32, 26, SWP_NOZORDER);
-
-  // Layout Right Group (Anchored to right edge, never clipped)
-  int right_endtask_x = width - 10 - 32;
-  int right_refresh_x = right_endtask_x - 4 - 32;
-  int right_monitor_x = right_refresh_x - 4 - 32;
-  int right_options_x = right_monitor_x - 4 - 32;
-  int right_topmost_x = right_options_x - 4 - 32;
-
-  // Guard against overlap if window is narrower than min width
-  if (right_topmost_x < 496) {
-    right_topmost_x = 496;
-    right_options_x = right_topmost_x + 32 + 4;
-    right_monitor_x = right_options_x + 32 + 4;
-    right_refresh_x = right_monitor_x + 32 + 4;
-    right_endtask_x = right_refresh_x + 32 + 4;
-  }
-
-  SetWindowPos(btn_topmost_, nullptr, right_topmost_x, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_options_, nullptr, right_options_x, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_monitor_, nullptr, right_monitor_x, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_refresh_, nullptr, right_refresh_x, 7, 32, 26, SWP_NOZORDER);
-  SetWindowPos(btn_endtask_, nullptr, right_endtask_x, 7, 32, 26, SWP_NOZORDER);
+  // Row 1. Combo heights are drop-down list heights; the closed control
+  // sizes itself from its font.
+  place(search_edit_, layout.search);
+  place(interval_combo_, layout.interval, layout.combo_drop_height);
+  place(btn_tree_, layout.tree_button);
+  place(btn_columns_, layout.columns_button);
+  place(btn_restart_admin_, layout.admin_button);
+  place(window_picker_, layout.picker_button);
+  place(btn_topmost_, layout.topmost_button);
+  place(btn_options_, layout.options_button);
+  place(btn_monitor_, layout.monitor_button);
+  place(btn_refresh_, layout.refresh_button);
+  place(btn_endtask_, layout.endtask_button);
 
   ShowWindow(saved_filters_btn_, current_tab_ == MainTab::kProcesses ? SW_SHOW : SW_HIDE);
 
-  // Layout Tab Control (y=36, height=26)
-  if (tab_control_) {
-    SetWindowPos(tab_control_, nullptr, 0, 36, width, 26, SWP_NOZORDER);
+  // Row 2: tabs.
+  place(tab_control_, layout.tab);
+
+  if (statusbar_hwnd_) {
+    int parts[] = {Scale(120), Scale(240), Scale(360), Scale(480), Scale(720), -1};
+    SendMessageW(statusbar_hwnd_, SB_SETPARTS, std::size(parts),
+                 reinterpret_cast<LPARAM>(parts));
   }
 
   if (current_tab_ == MainTab::kProcesses) {
-    // Shrink both input columns on narrow windows so the menu stays reachable.
-    int shortfall = (std::max)(0, 690 - width);
-    int column_width = (std::max)(76, 220 - shortfall / 2);
-    int value_width = (std::max)(48, 200 - (shortfall + 1) / 2);
-    int operator_x = 10 + column_width + 8;
-    int value_x = operator_x + 90 + 8;
-    int clear_x = value_x + value_width + 8;
-    SetWindowPos(saved_filters_btn_, nullptr, clear_x + 36, 64, 100, 24, SWP_NOZORDER);
+    place(saved_filters_btn_, layout.saved_filters);
     if (filter_col_combo_) {
-      SetWindowPos(filter_col_combo_, nullptr, 10, 64, column_width, 300, SWP_NOZORDER);
+      place(filter_col_combo_, layout.filter_column, layout.combo_drop_height);
       ShowWindow(filter_col_combo_, SW_SHOW);
     }
     if (filter_op_combo_) {
-      SetWindowPos(filter_op_combo_, nullptr, operator_x, 64, 90, 200, SWP_NOZORDER);
+      place(filter_op_combo_, layout.filter_operator, layout.combo_drop_height);
       ShowWindow(filter_op_combo_, SW_SHOW);
     }
     if (filter_val_edit_) {
-      SetWindowPos(filter_val_edit_, nullptr, value_x, 64, value_width, 24, SWP_NOZORDER);
+      place(filter_val_edit_, layout.filter_value);
       ShowWindow(filter_val_edit_, SW_SHOW);
     }
     if (filter_clear_btn_) {
-      SetWindowPos(filter_clear_btn_, nullptr, clear_x, 64, 28, 24, SWP_NOZORDER);
+      place(filter_clear_btn_, layout.filter_clear);
       ShowWindow(filter_clear_btn_, SW_SHOW);
     }
 
-    int top_y = 92;
+    int top_y = layout.process_content_top;
     int content_height = height - top_y - sb_height;
     if (content_height < 0) content_height = 0;
 
@@ -2982,7 +3023,7 @@ void MainWindow::ResizeChildren(int width, int height) {
     ShowWindow(treeview_hwnd_, SW_HIDE);
     if (service_list_view_) ShowWindow(service_list_view_, SW_HIDE);
 
-    int top_y = 62;
+    int top_y = layout.other_content_top;
     int content_height = height - top_y - sb_height;
     if (content_height < 0) content_height = 0;
 
@@ -3002,7 +3043,7 @@ void MainWindow::ResizeChildren(int width, int height) {
     ShowWindow(treeview_hwnd_, SW_HIDE);
     if (performance_view_.Hwnd()) ShowWindow(performance_view_.Hwnd(), SW_HIDE);
 
-    int top_y = 62;
+    int top_y = layout.other_content_top;
     int content_height = height - top_y - sb_height;
     if (content_height < 0) content_height = 0;
 
@@ -3800,6 +3841,11 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         }
       }
       break;
+    }
+
+    case WM_DPICHANGED: {
+      OnDpiChanged(HIWORD(wparam), reinterpret_cast<const RECT*>(lparam));
+      return 0;
     }
 
     case WM_SIZE: {

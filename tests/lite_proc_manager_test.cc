@@ -15,6 +15,7 @@
 #include "../include/app_settings.h"
 #include "../include/icon_helper.h"
 #include "../include/json_helper.h"
+#include "../include/main_layout.h"
 #include "../include/language_manager.h"
 #include "../include/monitor_rule.h"
 #include "../include/monitor_service.h"
@@ -1993,6 +1994,55 @@ TEST_CLASS(AuditFixRegressionTests) {
         true, [](bool) { return true; },
         []() -> bool { Assert::Fail(L"query must not run"); return false; }, &state));
     Assert::IsTrue(state);
+  }
+
+  TEST_METHOD(MainLayout_MatchesOriginalPlacementAt96Dpi) {
+    const MainLayout l = ComputeMainLayout(1150, MainLayoutMetrics{96, 24, 22});
+    Assert::AreEqual(10, l.search.x);
+    Assert::AreEqual(8, l.search.y);
+    Assert::AreEqual(262, l.interval.x);
+    Assert::AreEqual(350, l.tree_button.x);
+    Assert::AreEqual(458, l.picker_button.x);
+    Assert::AreEqual(1150 - 10 - 32, l.endtask_button.x);
+    Assert::AreEqual(36, l.tab.y);
+    Assert::AreEqual(26, l.tab.height);
+    Assert::AreEqual(64, l.filter_column.y);
+    Assert::AreEqual(62, l.other_content_top);
+    Assert::AreEqual(92, l.process_content_top);
+  }
+
+  TEST_METHOD(MainLayout_RowsNeverOverlapAtHighDpiOrLargeFonts) {
+    struct Case { int dpi; int control_h; int tab_h; int width; };
+    const Case cases[] = {
+        {96, 24, 22, 1150}, {120, 30, 28, 900}, {144, 36, 34, 700},
+        {192, 48, 44, 600}, {96, 40, 38, 1150},  // large UI font at 100%
+        {144, 0, 0, 1150},                       // nothing measured yet
+    };
+    for (const auto& c : cases) {
+      const MainLayout l = ComputeMainLayout(
+          c.width, MainLayoutMetrics{c.dpi, c.control_h, c.tab_h});
+      const LayoutRect row1[] = {l.search, l.interval, l.tree_button,
+                                 l.columns_button, l.admin_button, l.picker_button,
+                                 l.topmost_button, l.options_button,
+                                 l.monitor_button, l.refresh_button, l.endtask_button};
+      for (const auto& r : row1) {
+        Assert::IsTrue(r.bottom() <= l.tab.y, L"row 1 overlaps the tabs");
+        Assert::IsTrue(r.height >= c.control_h, L"control shorter than its font");
+      }
+      for (size_t i = 1; i < std::size(row1); ++i) {
+        Assert::IsTrue(row1[i - 1].right() <= row1[i].x, L"row 1 controls overlap");
+      }
+      Assert::IsTrue(l.tab.height >= c.tab_h, L"tab header clipped");
+      const LayoutRect row3[] = {l.filter_column, l.filter_operator,
+                                 l.filter_value, l.filter_clear, l.saved_filters};
+      for (size_t i = 0; i < std::size(row3); ++i) {
+        Assert::IsTrue(row3[i].y >= l.tab.bottom(), L"filter row overlaps the tabs");
+        Assert::IsTrue(row3[i].bottom() <= l.process_content_top,
+                       L"filter row overlaps the list");
+        if (i > 0) Assert::IsTrue(row3[i - 1].right() <= row3[i].x, L"filters overlap");
+      }
+      Assert::IsTrue(l.other_content_top >= l.tab.bottom());
+    }
   }
 
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {

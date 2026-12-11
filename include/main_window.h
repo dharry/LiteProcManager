@@ -20,6 +20,7 @@
 
 #include "app_settings.h"
 #include "icon_helper.h"
+#include "main_layout.h"
 #include "monitor_service.h"
 #include "tray_policy.h"
 #include "performance_view.h"
@@ -148,6 +149,10 @@ class MainWindow {
   void MinimizeToTray();
   void RestoreFromTray() const;
   void ResizeChildren(int width, int height);
+  void RelayoutChildren();
+  MainLayoutMetrics MeasureLayoutMetrics() const;
+  int Scale(int value) const { return ScaleForDpi(value, static_cast<int>(dpi_)); }
+  void OnDpiChanged(UINT dpi, const RECT* suggested_rect);
 
   // Tab and Services Management
   void OnTabChanged();
@@ -215,6 +220,7 @@ class MainWindow {
   HWND statusbar_hwnd_{nullptr};
   HWND tooltip_hwnd_{nullptr};
 
+  UINT dpi_{96};
   NOTIFYICONDATAW notify_icon_data_{0};
   bool tray_icon_registered_{false};
   UINT taskbar_created_message_{0};

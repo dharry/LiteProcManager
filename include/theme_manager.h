@@ -47,7 +47,9 @@ class ThemeManager {
   static void ApplyTheme(HWND hwnd, AppTheme theme);
   static void ApplyFontToWindowTree(HWND hwnd, HFONT font);
   static void ApplyListViewHeaderTheme(HWND listview_hwnd, AppTheme theme, int sort_column = -1, bool sort_ascending = true);
-  static HFONT CreateAppFont(const std::wstring& font_name, int font_size_pt, bool bold = false);
+  // dpi == 0 uses the system DPI; pass the window DPI for per-monitor scaling.
+  static HFONT CreateAppFont(const std::wstring& font_name, int font_size_pt,
+                             bool bold = false, UINT dpi = 0);
 
  private:
   static ColorPalette dark_palette_;

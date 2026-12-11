@@ -363,10 +363,14 @@ void ThemeManager::ApplyListViewHeaderTheme(
   }
 }
 
-HFONT ThemeManager::CreateAppFont(const std::wstring& font_name, int font_size_pt, bool bold) {
-  HDC hdc = GetDC(nullptr);
-  int log_y = GetDeviceCaps(hdc, LOGPIXELSY);
-  ReleaseDC(nullptr, hdc);
+HFONT ThemeManager::CreateAppFont(const std::wstring& font_name, int font_size_pt,
+                                  bool bold, UINT dpi) {
+  int log_y = static_cast<int>(dpi);
+  if (log_y <= 0) {
+    HDC hdc = GetDC(nullptr);
+    log_y = GetDeviceCaps(hdc, LOGPIXELSY);
+    ReleaseDC(nullptr, hdc);
+  }
 
   int height = -MulDiv(font_size_pt > 0 ? font_size_pt : 9, log_y, 72);
   const wchar_t* face = font_name.empty() ? L"Yu Gothic UI" : font_name.c_str();
