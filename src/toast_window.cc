@@ -14,6 +14,7 @@ constexpr UINT_PTR IDT_AUTO_CLOSE = 101;
 constexpr UINT_PTR IDT_FADE_OUT = 102;
 constexpr int TOAST_WIDTH = 360;
 constexpr int TOAST_HEIGHT = 95;
+constexpr size_t kMaxVisibleToasts = 8;
 
 std::vector<HWND> active_toasts;
 
@@ -64,6 +65,12 @@ void ToastWindow::ShowToast(
     return;
   }
   active_toasts.push_back(toast->hwnd_);
+  // Bound HWND/GDI usage: retire the oldest toasts beyond the visible limit.
+  while (active_toasts.size() > kMaxVisibleToasts) {
+    HWND oldest = active_toasts.front();
+    active_toasts.erase(active_toasts.begin());
+    if (IsWindow(oldest)) DestroyWindow(oldest);
+  }
   RepositionToasts();
   MessageBeep((level == EventLevel::kCritical) ? MB_ICONHAND : MB_ICONEXCLAMATION);
 }

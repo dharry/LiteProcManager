@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +30,14 @@ struct MonitorEvent {
 
 class MonitorService {
  public:
+  // Individual notifications shown per CheckProcesses call. Further matches
+  // are folded into one summary that carries the count and highest level.
+  static constexpr size_t kMaxNotificationsPerCheck = 5;
+
+  using NotificationSink = std::function<void(
+      HWND hwnd, UINT id, EventLevel level, const std::wstring& title,
+      const std::wstring& message)>;
+
   MonitorService();
   ~MonitorService() = default;
 
@@ -39,6 +48,9 @@ class MonitorService {
       const std::vector<std::shared_ptr<ProcessItem>>& processes,
       HWND notify_hwnd = nullptr,
       UINT notify_id = 1);
+
+  // Replaces the notification destination (the default shows balloon + toast).
+  void SetNotificationSink(NotificationSink sink) { sink_ = std::move(sink); }
 
   const std::vector<MonitorEvent>& GetRecentEvents() const { return event_history_; }
   void ClearHistory() { event_history_.clear(); }
@@ -62,6 +74,7 @@ class MonitorService {
   };
 
   std::vector<MonitorRule> rules_;
+  NotificationSink sink_;
   std::vector<MonitorEvent> event_history_;
   std::unordered_map<std::wstring, RuleCooldown> cooldowns_;
 };

@@ -1868,6 +1868,55 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::AreEqual(0ULL, service.CheckProcesses(procs).size());
   }
 
+  TEST_METHOD(MonitorService_ManyMatchesAreBoundedAndSummarized) {
+    MonitorService service;
+    MonitorRule warning;
+    warning.target_pattern = L"test";
+    warning.level = EventLevel::kWarning;
+    MonitorRule critical = warning;
+    critical.id = L"critical_rule";
+    critical.level = EventLevel::kCritical;
+    MonitorCondition cond;
+    cond.column_id = ProcessColumnId::kWorkingSet;
+    cond.op = ComparisonOperator::kGreaterThanOrEqual;
+    cond.numeric_value = 1024.0;
+    warning.conditions.push_back(cond);
+    critical.conditions.push_back(cond);
+    service.SetRules({warning, critical});
+
+    std::vector<std::shared_ptr<ProcessItem>> procs;
+    for (uint32_t i = 0; i < 40; ++i) {
+      auto proc = std::make_shared<ProcessItem>();
+      proc->name = L"test_app.exe";
+      proc->process_id = 1000 + i;
+      proc->working_set = 1024ULL * 1024;
+      procs.push_back(proc);
+    }
+
+    std::vector<EventLevel> shown;
+    std::vector<std::wstring> titles;
+    service.SetNotificationSink([&](HWND, UINT, EventLevel level,
+                                    const std::wstring& title,
+                                    const std::wstring&) {
+      shown.push_back(level);
+      titles.push_back(title);
+    });
+
+    const auto events = service.CheckProcesses(procs, reinterpret_cast<HWND>(1));
+    // Every match is still recorded; only the display requests are bounded.
+    Assert::AreEqual(80ULL, events.size());
+    Assert::AreEqual(80ULL, service.GetRecentEvents().size());
+    Assert::AreEqual(MonitorService::kMaxNotificationsPerCheck + 1, shown.size());
+    // 5 individual warnings were shown first, so the summary has to carry the
+    // critical events that were folded into it.
+    Assert::IsTrue(shown.back() == EventLevel::kCritical);
+    Assert::IsTrue(titles.back().find(L"+75") != std::wstring::npos);
+
+    shown.clear();
+    service.CheckProcesses(procs, reinterpret_cast<HWND>(1));
+    Assert::AreEqual(0ULL, shown.size());
+  }
+
   TEST_METHOD(SavedFilters_RoundTripNamesUnitsAndStableSortColumn) {
     const std::wstring path = L"test_saved_filters.json";
     AppSettings settings;

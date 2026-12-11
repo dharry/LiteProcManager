@@ -54,6 +54,25 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
   std::vector<MonitorEvent> triggered_events;
   auto now = std::chrono::steady_clock::now();
 
+  size_t shown_notifications = 0;
+  size_t suppressed_notifications = 0;
+  EventLevel suppressed_level = EventLevel::kWarning;
+  const auto notify = [&](EventLevel level, const std::wstring& title,
+                          const std::wstring& message) {
+    if (!notify_hwnd) return;
+    if (shown_notifications >= kMaxNotificationsPerCheck) {
+      ++suppressed_notifications;
+      if (level == EventLevel::kCritical) suppressed_level = EventLevel::kCritical;
+      return;
+    }
+    ++shown_notifications;
+    if (sink_) {
+      sink_(notify_hwnd, notify_id, level, title, message);
+    } else {
+      ShowBalloonNotification(notify_hwnd, notify_id, level, title, message);
+    }
+  };
+
   for (const auto& rule : rules_) {
     if (!rule.enabled) continue;
 
@@ -91,13 +110,13 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
             }
 
             // Show task tray balloon notification
-            if (notify_hwnd) {
+            {
               std::wstring level_text = (rule.level == EventLevel::kCritical)
                                             ? LanguageManager::GetString(StringId::kLevelCritical)
                                             : LanguageManager::GetString(StringId::kLevelWarning);
               std::wstring title = L"[" + level_text + L"] " + ev.rule_name + L": " + proc->name +
                                    L" (PID: " + std::to_wstring(proc->process_id) + L")";
-              ShowBalloonNotification(notify_hwnd, notify_id, rule.level, title, reasons);
+              notify(rule.level, title, reasons);
             }
           }
         }
@@ -126,15 +145,33 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
           event_history_.erase(event_history_.begin());
         }
 
-        if (notify_hwnd) {
+        {
           std::wstring level_text = (rule.level == EventLevel::kCritical)
                                         ? LanguageManager::GetString(StringId::kLevelCritical)
                                         : LanguageManager::GetString(StringId::kLevelWarning);
           std::wstring title = L"[" + level_text + L"] " + ev.rule_name + L": " + rule.target_pattern;
-          ShowBalloonNotification(notify_hwnd, notify_id, rule.level, title, ev.reason);
+          notify(rule.level, title, ev.reason);
         }
       }
     }
+  }
+
+  if (suppressed_notifications > 0) {
+    const std::wstring level_text =
+        (suppressed_level == EventLevel::kCritical)
+            ? LanguageManager::GetString(StringId::kLevelCritical)
+            : LanguageManager::GetString(StringId::kLevelWarning);
+    const std::wstring monitor_title = LanguageManager::GetString(StringId::kDlgMonitorTitle);
+    const std::wstring count = std::to_wstring(suppressed_notifications);
+    const auto summary_sink = [&](const std::wstring& title, const std::wstring& message) {
+      if (sink_) {
+        sink_(notify_hwnd, notify_id, suppressed_level, title, message);
+      } else {
+        ShowBalloonNotification(notify_hwnd, notify_id, suppressed_level, title, message);
+      }
+    };
+    summary_sink(L"[" + level_text + L"] " + monitor_title + L" (+" + count + L")",
+                 monitor_title + L": +" + count);
   }
 
   // Prune cooldowns for processes no longer present in the snapshot.
