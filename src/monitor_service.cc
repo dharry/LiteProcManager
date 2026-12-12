@@ -3,7 +3,6 @@
 #include <shellapi.h>
 
 #include <algorithm>
-#include <unordered_set>
 
 #include "language_manager.h"
 #include "toast_window.h"
@@ -16,26 +15,55 @@ std::optional<uint64_t> GetCreationTime(const ProcessItem& process) {
   const auto& time = *process.start_time;
   return (static_cast<uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
 }
+
+bool HasSameConditions(const MonitorRule& before, const MonitorRule& after) {
+  return before.logical_op == after.logical_op &&
+         std::equal(before.conditions.begin(), before.conditions.end(),
+                    after.conditions.begin(), after.conditions.end(),
+                    [](const MonitorCondition& lhs, const MonitorCondition& rhs) {
+                      return lhs.column_id == rhs.column_id && lhs.op == rhs.op &&
+                             lhs.numeric_value == rhs.numeric_value &&
+                             lhs.string_value == rhs.string_value;
+                    });
+}
 }  // namespace
 
 MonitorService::MonitorService() = default;
 
 void MonitorService::SetRules(const std::vector<MonitorRule>& rules) {
-  rules_ = rules;
-
-  std::unordered_set<std::wstring> active_rule_ids;
-  active_rule_ids.reserve(rules_.size());
-  for (const auto& rule : rules_) {
-    active_rule_ids.insert(rule.id);
+  std::unordered_map<std::wstring, const MonitorRule*> active_rules;
+  active_rules.reserve(rules.size());
+  for (const auto& rule : rules) {
+    if (rule.enabled) active_rules.emplace(rule.id, &rule);
   }
 
-  for (auto it = cooldowns_.begin(); it != cooldowns_.end();) {
-    if (active_rule_ids.find(it->first) == active_rule_ids.end()) {
-      it = cooldowns_.erase(it);
-    } else {
-      ++it;
+  for (const auto& before : rules_) {
+    auto cooldown = cooldowns_.find(before.id);
+    if (cooldown == cooldowns_.end()) continue;
+
+    auto active = active_rules.find(before.id);
+    if (active == active_rules.end()) {
+      cooldowns_.erase(cooldown);
+      continue;
+    }
+    const auto& after = *active->second;
+    if (before.match_target != after.match_target ||
+        before.match_type != after.match_type ||
+        before.target_pattern != after.target_pattern ||
+        before.level != after.level) {
+      cooldowns_.erase(cooldown);
+      continue;
+    }
+    if (!HasSameConditions(before, after)) {
+      cooldown->second.processes.clear();
+    }
+    if (before.notify_if_not_found != after.notify_if_not_found) {
+      cooldown->second.not_found.reset();
     }
   }
+  // Keep timestamps for name and cooldown-length edits. The next check
+  // compares elapsed time with the new duration.
+  rules_ = rules;
 }
 
 size_t MonitorService::GetNotifiedCacheSize() const {

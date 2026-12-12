@@ -2386,6 +2386,81 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::AreEqual(size_t{2}, service.GetNotifiedCacheSize());
   }
 
+  TEST_METHOD(MonitorService_RefreshesCooldownForEditedRuleOnly) {
+    MonitorService service;
+    MonitorRule edited;
+    edited.match_type = ProcessMatchType::kExact;
+    edited.target_pattern = L"worker.exe";
+    edited.cooldown_seconds = 3600;
+    edited.conditions.emplace_back();
+    MonitorRule unchanged = edited;
+    unchanged.id = MonitorRule::GenerateId();
+    service.SetRules({edited, unchanged});
+
+    auto process = std::make_shared<ProcessItem>();
+    process->process_id = 42;
+    process->name = L"worker.exe";
+    process->start_time = MakeFileTime(100);
+    process->cpu_percent = 90.0;
+    process->cpu_percent_available = true;
+    Assert::AreEqual(size_t{2}, service.CheckProcesses({process}).size());
+
+    edited.name = L"Renamed rule";
+    service.SetRules({unchanged, edited});
+    Assert::IsTrue(service.CheckProcesses({process}).empty());
+
+    edited.level = EventLevel::kCritical;
+    service.SetRules({edited, unchanged});
+    const auto critical = service.CheckProcesses({process});
+    Assert::AreEqual(size_t{1}, critical.size());
+    Assert::AreEqual(edited.id, critical.front().rule_id);
+    Assert::IsTrue(critical.front().level == EventLevel::kCritical);
+    Assert::IsTrue(service.CheckProcesses({process}).empty());
+
+    edited.conditions.front().numeric_value = 85.0;
+    service.SetRules({edited, unchanged});
+    const auto changed_threshold = service.CheckProcesses({process});
+    Assert::AreEqual(size_t{1}, changed_threshold.size());
+    Assert::AreEqual(edited.id, changed_threshold.front().rule_id);
+
+    edited.enabled = false;
+    service.SetRules({edited, unchanged});
+    Assert::IsTrue(service.CheckProcesses({process}).empty());
+    edited.enabled = true;
+    service.SetRules({edited, unchanged});
+    const auto reenabled = service.CheckProcesses({process});
+    Assert::AreEqual(size_t{1}, reenabled.size());
+    Assert::AreEqual(edited.id, reenabled.front().rule_id);
+  }
+
+  TEST_METHOD(MonitorService_RefreshesMissingProcessCooldownByTarget) {
+    MonitorService service;
+    MonitorRule rule;
+    rule.target_pattern = L"old-worker.exe";
+    rule.notify_if_not_found = true;
+    rule.cooldown_seconds = 3600;
+    service.SetRules({rule});
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({}).size());
+
+    rule.conditions.emplace_back();
+    service.SetRules({rule});
+    Assert::IsTrue(service.CheckProcesses({}).empty());
+
+    rule.target_pattern = L"new-worker.exe";
+    service.SetRules({rule});
+    const auto missing = service.CheckProcesses({});
+    Assert::AreEqual(size_t{1}, missing.size());
+    Assert::AreEqual(rule.target_pattern, missing.front().process_name);
+    Assert::IsTrue(service.CheckProcesses({}).empty());
+
+    rule.notify_if_not_found = false;
+    service.SetRules({rule});
+    Assert::IsTrue(service.CheckProcesses({}).empty());
+    rule.notify_if_not_found = true;
+    service.SetRules({rule});
+    Assert::AreEqual(size_t{1}, service.CheckProcesses({}).size());
+  }
+
   TEST_METHOD(MonitorService_SkipsUnmeasuredDeltasAndAlertsForMeasuredZero) {
     MonitorCondition low_cpu;
     low_cpu.op = ComparisonOperator::kLessThan;
