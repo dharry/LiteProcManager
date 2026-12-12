@@ -152,6 +152,7 @@ class MainWindow {
   void ResizeChildren(int width, int height);
   void RelayoutChildren();
   MainLayoutMetrics MeasureLayoutMetrics() const;
+  bool MoveKeyboardFocus(bool backwards);
   int Scale(int value) const { return ScaleForDpi(value, static_cast<int>(dpi_)); }
   void OnDpiChanged(UINT dpi, const RECT* suggested_rect);
 

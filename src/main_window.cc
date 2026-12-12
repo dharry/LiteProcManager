@@ -760,7 +760,7 @@ int MainWindow::RunMessageLoop() {
           continue;
         }
       } else if (msg.wParam == VK_TAB && ((GetKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_CONTROL) & 0x8000))) {
-        // Ctrl+Tab / Ctrl+Shift+Tab: Switch between Processes and Services tabs
+        // Ctrl+Tab / Ctrl+Shift+Tab: Switch between tabs.
         if (tab_control_) {
           int cur_sel = TabCtrl_GetCurSel(tab_control_);
           int tab_count = TabCtrl_GetItemCount(tab_control_);
@@ -780,6 +780,9 @@ int MainWindow::RunMessageLoop() {
           }
           continue;
         }
+      } else if (msg.wParam == VK_TAB &&
+                 (msg.hwnd == hwnd_ || IsChild(hwnd_, msg.hwnd))) {
+        if (MoveKeyboardFocus((GetKeyState(VK_SHIFT) & 0x8000) != 0)) continue;
       }
     }
 
@@ -787,6 +790,36 @@ int MainWindow::RunMessageLoop() {
     DispatchMessageW(&msg);
   }
   return static_cast<int>(msg.wParam);
+}
+
+bool MainWindow::MoveKeyboardFocus(bool backwards) {
+  // Match the toolbar and filter order in both the single-row and wrapped
+  // layouts. The window picker uses mouse capture; Ctrl+Tab changes tabs.
+  const HWND controls[] = {
+      search_edit_, interval_combo_, btn_tree_, btn_columns_, btn_restart_admin_,
+      btn_topmost_, btn_options_, btn_monitor_, btn_refresh_, btn_endtask_,
+      filter_col_combo_, filter_op_combo_, filter_val_edit_, filter_clear_btn_,
+      saved_filters_btn_, listview_hwnd_, treeview_hwnd_, service_list_view_,
+  };
+  constexpr int count = static_cast<int>(std::size(controls));
+  const HWND focus = GetFocus();
+  int index = backwards ? 0 : count - 1;
+  for (int i = 0; i < count; ++i) {
+    if (controls[i] && (controls[i] == focus || IsChild(controls[i], focus))) {
+      index = i;
+      break;
+    }
+  }
+  const int step = backwards ? -1 : 1;
+  for (int i = 0; i < count; ++i) {
+    index = (index + step + count) % count;
+    const HWND control = controls[index];
+    if (control && IsWindowVisible(control) && IsWindowEnabled(control)) {
+      SetFocus(control);
+      return true;
+    }
+  }
+  return false;
 }
 
 LRESULT CALLBACK MainWindow::WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -2864,6 +2897,12 @@ MainLayoutMetrics MainWindow::MeasureLayoutMetrics() const {
         dc, ui_font_ ? static_cast<HGDIOBJ>(ui_font_) : GetStockObject(DEFAULT_GUI_FONT));
     TEXTMETRICW tm{};
     if (GetTextMetricsW(dc, &tm)) control_height = tm.tmHeight + Scale(8);
+    const std::wstring saved_filters = LanguageManager::GetString(StringId::kSavedFilters);
+    SIZE text_size{};
+    if (GetTextExtentPoint32W(dc, saved_filters.c_str(),
+                              static_cast<int>(saved_filters.size()), &text_size)) {
+      metrics.saved_filters_width = text_size.cx + Scale(12);
+    }
     SelectObject(dc, old_font);
     ReleaseDC(hwnd_, dc);
   }
@@ -2907,7 +2946,7 @@ void MainWindow::ResizeChildren(int width, int height) {
                  height_override > 0 ? height_override : r.height, SWP_NOZORDER);
   };
 
-  // Row 1. Combo heights are drop-down list heights; the closed control
+  // Toolbar. Combo heights are drop-down list heights; the closed control
   // sizes itself from its font.
   place(search_edit_, layout.search);
   place(interval_combo_, layout.interval, layout.combo_drop_height);
@@ -2923,7 +2962,7 @@ void MainWindow::ResizeChildren(int width, int height) {
 
   ShowWindow(saved_filters_btn_, current_tab_ == MainTab::kProcesses ? SW_SHOW : SW_HIDE);
 
-  // Row 2: tabs.
+  // Tabs.
   place(tab_control_, layout.tab);
 
   if (statusbar_hwnd_) {
@@ -3808,17 +3847,17 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       int w = LOWORD(lparam);
       int h = HIWORD(lparam);
 
-      if (wparam == SIZE_MINIMIZED && settings_.minimize_to_tray &&
-          ChooseMinimizeAction(tray_icon_registered_) == MinimizeAction::kHideToTray) {
-        MinimizeToTray();
+      if (wparam == SIZE_MINIMIZED) {
+        if (settings_.minimize_to_tray &&
+            ChooseMinimizeAction(tray_icon_registered_) == MinimizeAction::kHideToTray) {
+          MinimizeToTray();
+        }
         return 0;
       }
 
-      if (wparam != SIZE_MINIMIZED) {
-        settings_.window_width = w;
-        settings_.window_height = h;
-        settings_.is_maximized = (wparam == SIZE_MAXIMIZED);
-      }
+      settings_.window_width = w;
+      settings_.window_height = h;
+      settings_.is_maximized = (wparam == SIZE_MAXIMIZED);
 
       ResizeChildren(w, h);
       return 0;
