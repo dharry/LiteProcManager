@@ -486,10 +486,13 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
 
   // 2. Load LPMMonitorRules.json (MonitorRules)
   const auto rules_json_str = ReadUtf8File(rules_path);
+  settings.monitor_rules_load_failed_ = !rules_json_str;
 
   if (rules_json_str && !rules_json_str->empty()) {
     JsonValue rules_root = JsonValue::Parse(*rules_json_str);
-    if (rules_root.is_object() && rules_root.has_key(L"MonitorRules") && rules_root[L"MonitorRules"].is_array()) {
+    settings.monitor_rules_load_failed_ =
+        !rules_root.is_object() || !rules_root[L"MonitorRules"].is_array();
+    if (!settings.monitor_rules_load_failed_) {
       const auto& rules_arr = rules_root[L"MonitorRules"].as_array();
       std::unordered_set<std::wstring> used_rule_ids;
       for (const auto& r_val : rules_arr) {
@@ -646,6 +649,8 @@ bool AppSettings::SaveMonitorRules() const {
 }
 
 bool AppSettings::SaveMonitorRulesTo(const std::wstring& path) const {
+  if (monitor_rules_load_failed_) return false;
+
   JsonObject root_obj;
   JsonArray rules_arr;
 

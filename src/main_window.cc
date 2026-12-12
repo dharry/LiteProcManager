@@ -745,6 +745,12 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   ShowWindow(hwnd_, settings_.is_maximized ? SW_MAXIMIZE : cmd_show);
   UpdateWindow(hwnd_);
 
+  if (settings_.MonitorRulesLoadFailed()) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMonitorRulesLoadFailed),
+                LanguageManager::GetString(StringId::kTitleError),
+                MB_OK | MB_ICONWARNING);
+  }
+
   UpdateTimerInterval();
   RefreshData();
 
@@ -2205,7 +2211,10 @@ void MainWindow::SaveAndApplyMonitorRules(std::vector<MonitorRule> rules) {
   settings_.monitor_rules.swap(rules);
   if (!settings_.SaveMonitorRules()) {
     settings_.monitor_rules.swap(rules);
-    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMonitorRulesSaveFailed),
+    const auto message = settings_.MonitorRulesLoadFailed()
+                             ? StringId::kMonitorRulesLoadFailed
+                             : StringId::kMonitorRulesSaveFailed;
+    MessageBoxW(hwnd_, LanguageManager::GetString(message),
                 LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
     return;
   }

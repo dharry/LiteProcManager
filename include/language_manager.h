@@ -322,6 +322,7 @@ enum class StringId {
   kFilterSummary,
   kFilterSaveFailed,
   kMonitorRulesSaveFailed,
+  kMonitorRulesLoadFailed,
   kWindowPicker,
   kPickedProcessUnavailable,
 };

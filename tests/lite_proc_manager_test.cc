@@ -1778,6 +1778,64 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsTrue(reloaded.SaveSettingsTo(path));
   }
 
+  TEST_METHOD(MonitorRulesLoadFailure_PreservesOriginalFile) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    Assert::IsTrue(length > 0 && length < MAX_PATH);
+    Assert::IsTrue(GetTempFileNameW(directory, L"lpm", 0, path) != 0);
+    struct Cleanup {
+      const wchar_t* path;
+      ~Cleanup() { DeleteFileW(path); }
+    } cleanup{path};
+
+    for (const auto& original : {
+             std::string{}, std::string{"{"}, std::string{"[]"},
+             std::string{"{}"}, std::string{R"({"MonitorRules":{}})"},
+             std::string(1, '\xff'), std::string(4 * 1024 * 1024 + 1, ' ')}) {
+      {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file.write(original.data(), original.size());
+        Assert::IsTrue(file.good());
+      }
+      auto settings = AppSettings::LoadFrom(L"", path);
+      Assert::IsTrue(settings.MonitorRulesLoadFailed());
+      settings.monitor_rules.emplace_back();
+      Assert::IsFalse(settings.SaveMonitorRulesTo(path));
+      // A monitor read error does not disable saving general settings.
+      const std::wstring settings_path = std::wstring(path) + L".settings";
+      Cleanup settings_cleanup{settings_path.c_str()};
+      Assert::IsTrue(settings.SaveSettingsTo(settings_path));
+      std::ifstream file(path, std::ios::binary);
+      Assert::IsTrue(file.is_open());
+      const std::string contents{std::istreambuf_iterator<char>(file), {}};
+      Assert::IsTrue(contents == original);
+    }
+
+    Assert::IsTrue(DeleteFileW(path) != FALSE);
+    auto first_run = AppSettings::LoadFrom(L"", path);
+    Assert::IsFalse(first_run.MonitorRulesLoadFailed());
+    Assert::IsTrue(first_run.SaveMonitorRulesTo(path));
+
+    // A temporarily unavailable valid file stays protected even if the
+    // sharing violation clears before the save is requested.
+    auto locked = CreateFileW(path, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    Assert::IsTrue(locked != INVALID_HANDLE_VALUE);
+    auto unreadable = AppSettings::LoadFrom(L"", path);
+    CloseHandle(locked);
+    Assert::IsTrue(unreadable.MonitorRulesLoadFailed());
+    unreadable.monitor_rules.emplace_back();
+    Assert::IsFalse(unreadable.SaveMonitorRulesTo(path));
+
+    auto reloaded = AppSettings::LoadFrom(L"", path);
+    Assert::IsFalse(reloaded.MonitorRulesLoadFailed());
+    Assert::IsTrue(reloaded.monitor_rules.empty());
+    reloaded.monitor_rules.emplace_back();
+    Assert::IsTrue(reloaded.SaveMonitorRulesTo(path));
+    Assert::IsTrue(AppSettings::LoadFrom(L"", path).monitor_rules.size() == 1);
+  }
+
   TEST_METHOD(ConfigPath_UnresolvedLocationNeverUsesWorkingDirectory) {
     const wchar_t* name = L"lpm_unresolved_probe.json";
     {

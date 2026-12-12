@@ -74,6 +74,7 @@ class AppSettings {
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
   bool SaveSettings() const;
   bool SaveMonitorRules() const;
+  bool MonitorRulesLoadFailed() const { return monitor_rules_load_failed_; }
   void Save() const;
 
   bool SaveSettingsTo(const std::wstring& path) const;
@@ -118,6 +119,7 @@ class AppSettings {
 
  private:
   bool settings_load_failed_ = false;
+  bool monitor_rules_load_failed_ = false;
   static std::optional<std::wstring> GetAppDataDirectory();
 };
 
