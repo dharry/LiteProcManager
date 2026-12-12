@@ -48,12 +48,17 @@ class MonitorService {
       const std::vector<std::shared_ptr<ProcessItem>>& processes,
       HWND notify_hwnd = nullptr,
       UINT notify_id = 1);
+  void UpdateMonitoring(
+      const std::vector<std::shared_ptr<ProcessItem>>& processes,
+      HWND notify_hwnd = nullptr,
+      UINT notify_id = 1);
 
   // Replaces the notification destination (the default shows balloon + toast).
   void SetNotificationSink(NotificationSink sink) { sink_ = std::move(sink); }
 
-  const std::vector<MonitorEvent>& GetRecentEvents() const { return event_history_; }
-  void ClearHistory() { event_history_.clear(); }
+  // Returns the retained events in oldest-to-newest order.
+  std::vector<MonitorEvent> GetRecentEvents() const;
+  void ClearHistory();
   size_t GetNotifiedCacheSize() const;
 
   static void ShowBalloonNotification(
@@ -73,9 +78,17 @@ class MonitorService {
     std::optional<NotificationTime> not_found;
   };
 
+  void CheckProcessesImpl(
+      const std::vector<std::shared_ptr<ProcessItem>>& processes,
+      HWND notify_hwnd, UINT notify_id,
+      std::vector<MonitorEvent>* triggered_events);
+  const MonitorEvent& AddToHistory(MonitorEvent event);
+
+  static constexpr size_t kMaxHistorySize = 100;
   std::vector<MonitorRule> rules_;
   NotificationSink sink_;
   std::vector<MonitorEvent> event_history_;
+  size_t oldest_event_index_ = 0;
   std::unordered_map<std::wstring, RuleCooldown> cooldowns_;
 };
 

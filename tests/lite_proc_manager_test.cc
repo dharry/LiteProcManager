@@ -2038,6 +2038,7 @@ TEST_CLASS(AuditFixRegressionTests) {
     MonitorRule warning;
     warning.target_pattern = L"test";
     warning.level = EventLevel::kWarning;
+    warning.notify_if_not_found = true;
     MonitorRule critical = warning;
     critical.id = L"critical_rule";
     critical.level = EventLevel::kCritical;
@@ -2050,7 +2051,7 @@ TEST_CLASS(AuditFixRegressionTests) {
     service.SetRules({warning, critical});
 
     std::vector<std::shared_ptr<ProcessItem>> procs;
-    for (uint32_t i = 0; i < 40; ++i) {
+    for (uint32_t i = 0; i < 80; ++i) {
       auto proc = std::make_shared<ProcessItem>();
       proc->name = L"test_app.exe";
       proc->process_id = 1000 + i;
@@ -2068,18 +2069,34 @@ TEST_CLASS(AuditFixRegressionTests) {
     });
 
     const auto events = service.CheckProcesses(procs, reinterpret_cast<HWND>(1));
-    // Every match is still recorded; only the display requests are bounded.
-    Assert::AreEqual(80ULL, events.size());
-    Assert::AreEqual(80ULL, service.GetRecentEvents().size());
+    // Existing callers still receive every event in evaluation order.
+    Assert::AreEqual(160ULL, events.size());
     Assert::AreEqual(MonitorService::kMaxNotificationsPerCheck + 1, shown.size());
     // 5 individual warnings were shown first, so the summary has to carry the
     // critical events that were folded into it.
     Assert::IsTrue(shown.back() == EventLevel::kCritical);
-    Assert::IsTrue(titles.back().find(L"+75") != std::wstring::npos);
+    Assert::IsTrue(titles.back().find(L"+155") != std::wstring::npos);
 
     shown.clear();
-    service.CheckProcesses(procs, reinterpret_cast<HWND>(1));
+    service.ClearHistory();
+    service.UpdateMonitoring(procs, reinterpret_cast<HWND>(1));
     Assert::AreEqual(0ULL, shown.size());
+    Assert::IsTrue(service.GetRecentEvents().empty());
+
+    // Exercise the UI's history-only path with a second unsuppressed burst.
+    service.SetRules({});
+    service.SetRules({warning, critical});
+    service.UpdateMonitoring(procs, reinterpret_cast<HWND>(1));
+    const auto recent = service.GetRecentEvents();
+    Assert::AreEqual(100ULL, recent.size());
+    Assert::AreEqual(MonitorService::kMaxNotificationsPerCheck + 1, shown.size());
+    Assert::IsTrue(shown.back() == EventLevel::kCritical);
+    Assert::IsTrue(titles.back().find(L"+155") != std::wstring::npos);
+    for (size_t i = 0; i < recent.size(); ++i) {
+      Assert::AreEqual(events[i + 60].rule_id, recent[i].rule_id);
+      Assert::AreEqual(events[i + 60].process_id, recent[i].process_id);
+      Assert::AreEqual(events[i + 60].reason, recent[i].reason);
+    }
   }
 
   TEST_METHOD(TrayPolicy_AlwaysLeavesUserAWayBack) {

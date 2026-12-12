@@ -3,6 +3,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <iterator>
 
 #include "language_manager.h"
 #include "toast_window.h"
@@ -80,6 +81,45 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
     HWND notify_hwnd,
     UINT notify_id) {
   std::vector<MonitorEvent> triggered_events;
+  CheckProcessesImpl(processes, notify_hwnd, notify_id, &triggered_events);
+  return triggered_events;
+}
+
+void MonitorService::UpdateMonitoring(
+    const std::vector<std::shared_ptr<ProcessItem>>& processes,
+    HWND notify_hwnd, UINT notify_id) {
+  CheckProcessesImpl(processes, notify_hwnd, notify_id, nullptr);
+}
+
+std::vector<MonitorEvent> MonitorService::GetRecentEvents() const {
+  std::vector<MonitorEvent> events;
+  events.reserve(event_history_.size());
+  std::rotate_copy(event_history_.begin(),
+                   event_history_.begin() + oldest_event_index_,
+                   event_history_.end(), std::back_inserter(events));
+  return events;
+}
+
+void MonitorService::ClearHistory() {
+  event_history_.clear();
+  oldest_event_index_ = 0;
+}
+
+const MonitorEvent& MonitorService::AddToHistory(MonitorEvent event) {
+  if (event_history_.size() < kMaxHistorySize) {
+    event_history_.push_back(std::move(event));
+    return event_history_.back();
+  }
+  auto& slot = event_history_[oldest_event_index_];
+  slot = std::move(event);
+  oldest_event_index_ = (oldest_event_index_ + 1) % kMaxHistorySize;
+  return slot;
+}
+
+void MonitorService::CheckProcessesImpl(
+    const std::vector<std::shared_ptr<ProcessItem>>& processes,
+    HWND notify_hwnd, UINT notify_id,
+    std::vector<MonitorEvent>* triggered_events) {
   auto now = std::chrono::steady_clock::now();
 
   size_t shown_notifications = 0;
@@ -87,17 +127,35 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
   EventLevel suppressed_level = EventLevel::kWarning;
   const auto notify = [&](EventLevel level, const std::wstring& title,
                           const std::wstring& message) {
-    if (!notify_hwnd) return;
-    if (shown_notifications >= kMaxNotificationsPerCheck) {
-      ++suppressed_notifications;
-      if (level == EventLevel::kCritical) suppressed_level = EventLevel::kCritical;
-      return;
-    }
-    ++shown_notifications;
     if (sink_) {
       sink_(notify_hwnd, notify_id, level, title, message);
     } else {
       ShowBalloonNotification(notify_hwnd, notify_id, level, title, message);
+    }
+  };
+
+  const auto record = [&](MonitorEvent event, bool process_found) {
+    if (triggered_events) triggered_events->push_back(event);
+    const auto& recent = AddToHistory(std::move(event));
+    if (notify_hwnd) {
+      if (shown_notifications < kMaxNotificationsPerCheck) {
+        ++shown_notifications;
+        const std::wstring level_text = LanguageManager::GetString(
+            recent.level == EventLevel::kCritical ? StringId::kLevelCritical
+                                                 : StringId::kLevelWarning);
+        std::wstring title = L"[" + level_text + L"] " + recent.rule_name +
+                             L": " + recent.process_name;
+        if (process_found) {
+          title += L" (PID: " + std::to_wstring(recent.process_id) + L")";
+        }
+        const std::wstring message = recent.reason;
+        notify(recent.level, title, message);
+      } else {
+        ++suppressed_notifications;
+        if (recent.level == EventLevel::kCritical) {
+          suppressed_level = EventLevel::kCritical;
+        }
+      }
     }
   };
 
@@ -109,46 +167,32 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
     bool matched_any_process = false;
 
     for (const auto& proc : processes) {
-      if (proc && rule.MatchesProcess(*proc)) {
-        matched_any_process = true;
-        std::wstring reasons;
-        if (rule.Evaluate(*proc, &reasons)) {
-          const auto creation_time = GetCreationTime(*proc);
-          const auto last = cooldown.processes.find(proc->process_id);
-          if (last == cooldown.processes.end() ||
-              last->second.creation_time != creation_time ||
-              now - last->second.last_notified >= cooldown_duration) {
-            cooldown.processes[proc->process_id] = {creation_time, now};
+      if (!proc || !rule.MatchesProcess(*proc)) continue;
+      matched_any_process = true;
 
-            MonitorEvent ev;
-            ev.rule_id = rule.id;
-            ev.rule_name = rule.name.empty() ? LanguageManager::GetString(StringId::kDlgMonitorTitle) : rule.name;
-            ev.process_id = proc->process_id;
-            ev.process_name = proc->name;
-            ev.level = rule.level;
-            ev.reason = reasons;
-            ev.timestamp = std::chrono::system_clock::now();
-
-            triggered_events.push_back(ev);
-            event_history_.push_back(ev);
-
-            // Keep history capped at 100 items
-            if (event_history_.size() > 100) {
-              event_history_.erase(event_history_.begin());
-            }
-
-            // Show task tray balloon notification
-            {
-              std::wstring level_text = (rule.level == EventLevel::kCritical)
-                                            ? LanguageManager::GetString(StringId::kLevelCritical)
-                                            : LanguageManager::GetString(StringId::kLevelWarning);
-              std::wstring title = L"[" + level_text + L"] " + ev.rule_name + L": " + proc->name +
-                                   L" (PID: " + std::to_wstring(proc->process_id) + L")";
-              notify(rule.level, title, reasons);
-            }
-          }
-        }
+      const auto creation_time = GetCreationTime(*proc);
+      const auto last = cooldown.processes.find(proc->process_id);
+      if (last != cooldown.processes.end() &&
+          last->second.creation_time == creation_time &&
+          now - last->second.last_notified < cooldown_duration) {
+        continue;
       }
+
+      std::wstring reasons;
+      if (!rule.Evaluate(*proc, &reasons)) continue;
+
+      cooldown.processes[proc->process_id] = {creation_time, now};
+      MonitorEvent event;
+      event.rule_id = rule.id;
+      event.rule_name = rule.name.empty()
+                            ? LanguageManager::GetString(StringId::kDlgMonitorTitle)
+                            : rule.name;
+      event.process_id = proc->process_id;
+      event.process_name = proc->name;
+      event.level = rule.level;
+      event.reason = std::move(reasons);
+      event.timestamp = std::chrono::system_clock::now();
+      record(std::move(event), true);
     }
 
     // Process Not Found notification (Deadman / heartbeat check)
@@ -157,29 +201,16 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
       if (!cooldown.not_found || now - *cooldown.not_found >= cooldown_duration) {
         cooldown.not_found = now;
 
-        MonitorEvent ev;
-        ev.rule_id = rule.id;
-        ev.rule_name = rule.name.empty() ? LanguageManager::GetString(StringId::kDlgMonitorTitle) : rule.name;
-        ev.process_id = 0;
-        ev.process_name = rule.target_pattern;
-        ev.level = rule.level;
-        ev.reason = LanguageManager::GetString(StringId::kMsgProcessNotFound);
-        ev.timestamp = std::chrono::system_clock::now();
-
-        triggered_events.push_back(ev);
-        event_history_.push_back(ev);
-
-        if (event_history_.size() > 100) {
-          event_history_.erase(event_history_.begin());
-        }
-
-        {
-          std::wstring level_text = (rule.level == EventLevel::kCritical)
-                                        ? LanguageManager::GetString(StringId::kLevelCritical)
-                                        : LanguageManager::GetString(StringId::kLevelWarning);
-          std::wstring title = L"[" + level_text + L"] " + ev.rule_name + L": " + rule.target_pattern;
-          notify(rule.level, title, ev.reason);
-        }
+        MonitorEvent event;
+        event.rule_id = rule.id;
+        event.rule_name = rule.name.empty()
+                              ? LanguageManager::GetString(StringId::kDlgMonitorTitle)
+                              : rule.name;
+        event.process_name = rule.target_pattern;
+        event.level = rule.level;
+        event.reason = LanguageManager::GetString(StringId::kMsgProcessNotFound);
+        event.timestamp = std::chrono::system_clock::now();
+        record(std::move(event), false);
       }
     }
   }
@@ -191,19 +222,13 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
             : LanguageManager::GetString(StringId::kLevelWarning);
     const std::wstring monitor_title = LanguageManager::GetString(StringId::kDlgMonitorTitle);
     const std::wstring count = std::to_wstring(suppressed_notifications);
-    const auto summary_sink = [&](const std::wstring& title, const std::wstring& message) {
-      if (sink_) {
-        sink_(notify_hwnd, notify_id, suppressed_level, title, message);
-      } else {
-        ShowBalloonNotification(notify_hwnd, notify_id, suppressed_level, title, message);
-      }
-    };
-    summary_sink(L"[" + level_text + L"] " + monitor_title + L" (+" + count + L")",
-                 monitor_title + L": +" + count);
+    notify(suppressed_level, L"[" + level_text + L"] " + monitor_title +
+                                 L" (+" + count + L")",
+           monitor_title + L": +" + count);
   }
 
   // Prune cooldowns for processes no longer present in the snapshot.
-  if (cooldowns_.empty()) return triggered_events;
+  if (cooldowns_.empty()) return;
   std::unordered_map<uint32_t, std::optional<uint64_t>> live_processes;
   live_processes.reserve(processes.size());
   for (const auto& proc : processes) {
@@ -223,8 +248,6 @@ std::vector<MonitorEvent> MonitorService::CheckProcesses(
       }
     }
   }
-
-  return triggered_events;
 }
 
 void MonitorService::ShowBalloonNotification(

@@ -1186,7 +1186,7 @@ void MainWindow::RefreshData() {
   if (options) {
     auto result = snapshot_service_.GetSnapshot(*options);
     if (result.success) {
-      monitor_service_.CheckProcesses(result.items, hwnd_, 1);
+      monitor_service_.UpdateMonitoring(result.items, hwnd_, 1);
       if (process_list_visible) {
         all_processes_ = std::move(result.items);
         totals_ = result.totals;
