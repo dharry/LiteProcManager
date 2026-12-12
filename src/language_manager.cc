@@ -394,6 +394,8 @@ UINT StringIdToResourceId(StringId id) {
     case StringId::kHiddenFilterSort: return IDS_HIDDEN_FILTER_SORT;
     case StringId::kFilterSummary: return IDS_FILTER_SUMMARY;
     case StringId::kFilterSaveFailed: return IDS_FILTER_SAVE_FAILED;
+    case StringId::kSettingsSaveFailed: return IDS_SETTINGS_SAVE_FAILED;
+    case StringId::kSettingsSaveFailedOnExit: return IDS_SETTINGS_SAVE_FAILED_ON_EXIT;
     case StringId::kMonitorRulesSaveFailed: return IDS_MONITOR_RULES_SAVE_FAILED;
     case StringId::kMonitorRulesLoadFailed: return IDS_MONITOR_RULES_LOAD_FAILED;
     case StringId::kWindowPicker: return IDS_WINDOW_PICKER;

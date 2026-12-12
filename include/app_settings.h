@@ -72,12 +72,13 @@ class AppSettings {
   std::optional<ProcessSnapshotOptions> GetProcessSnapshotOptions(
       bool process_list_visible) const;
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
-  bool SaveSettings() const;
+  bool SaveSettings(std::optional<AppTheme> theme_override = std::nullopt) const;
   bool SaveMonitorRules() const;
   bool MonitorRulesLoadFailed() const { return monitor_rules_load_failed_; }
   void Save() const;
 
-  bool SaveSettingsTo(const std::wstring& path) const;
+  bool SaveSettingsTo(const std::wstring& path,
+                      std::optional<AppTheme> theme_override = std::nullopt) const;
   bool SaveMonitorRulesTo(const std::wstring& path) const;
 
   static constexpr const wchar_t* kAutoStartRegistrySubkey =

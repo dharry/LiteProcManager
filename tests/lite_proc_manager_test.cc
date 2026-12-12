@@ -1836,6 +1836,36 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsTrue(AppSettings::LoadFrom(L"", path).monitor_rules.size() == 1);
   }
 
+  TEST_METHOD(SettingsSaveWithTheme_CanRetryAfterFileIsUnlocked) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    Assert::IsTrue(length > 0 && length < MAX_PATH);
+    Assert::IsTrue(GetTempFileNameW(directory, L"lpm", 0, path) != 0);
+    struct Cleanup {
+      const wchar_t* path;
+      ~Cleanup() { DeleteFileW(path); }
+    } cleanup{path};
+
+    AppSettings settings;
+    Assert::IsTrue(settings.SaveSettingsTo(path));
+    {
+      struct FileLock {
+        HANDLE handle;
+        ~FileLock() {
+          if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+        }
+      } lock{CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr,
+                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+      Assert::IsTrue(lock.handle != INVALID_HANDLE_VALUE);
+      Assert::IsFalse(settings.SaveSettingsTo(path, AppTheme::kDark));
+    }
+    Assert::IsTrue(AppSettings::LoadFrom(path, L"").theme == AppTheme::kLight);
+    Assert::IsTrue(settings.SaveSettingsTo(path, AppTheme::kDark));
+    Assert::IsTrue(settings.theme == AppTheme::kLight);
+    Assert::IsTrue(AppSettings::LoadFrom(path, L"").theme == AppTheme::kDark);
+  }
+
   TEST_METHOD(ConfigPath_UnresolvedLocationNeverUsesWorkingDirectory) {
     const wchar_t* name = L"lpm_unresolved_probe.json";
     {

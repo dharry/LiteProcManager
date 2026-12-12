@@ -562,11 +562,12 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
   return settings;
 }
 
-bool AppSettings::SaveSettings() const {
-  return SaveSettingsTo(GetSettingsJsonPath());
+bool AppSettings::SaveSettings(std::optional<AppTheme> theme_override) const {
+  return SaveSettingsTo(GetSettingsJsonPath(), theme_override);
 }
 
-bool AppSettings::SaveSettingsTo(const std::wstring& path) const {
+bool AppSettings::SaveSettingsTo(const std::wstring& path,
+                                 std::optional<AppTheme> theme_override) const {
   if (settings_load_failed_) return false;
 
   JsonObject root_obj;
@@ -577,7 +578,8 @@ bool AppSettings::SaveSettingsTo(const std::wstring& path) const {
   if (language == AppLanguage::kJapanese) lang_str = L"Japanese";
   else if (language == AppLanguage::kEnglish) lang_str = L"English";
   gen_obj.push_back({L"Language", lang_str});
-  gen_obj.push_back({L"Theme", (theme == AppTheme::kLight) ? L"Light" : L"Dark"});
+  const auto saved_theme = theme_override.value_or(theme);
+  gen_obj.push_back({L"Theme", saved_theme == AppTheme::kLight ? L"Light" : L"Dark"});
   gen_obj.push_back({L"ListFontName", list_font_name});
   gen_obj.push_back({L"ListFontSize", list_font_size});
   gen_obj.push_back({L"UIFontName", ui_font_name});

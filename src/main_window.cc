@@ -1551,7 +1551,7 @@ void MainWindow::ApplyFilterAndDisplay() {
 }
 
 void MainWindow::ScheduleFilterSettingsSave() {
-  filter_settings_save_pending_ = true;
+  settings_save_pending_ = true;
   KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
   if (SetTimer(hwnd_, IDT_FILTER_SAVE_TIMER,
                kFilterSaveDebounceMilliseconds, nullptr) == 0) {
@@ -1560,23 +1560,25 @@ void MainWindow::ScheduleFilterSettingsSave() {
 }
 
 void MainWindow::FlushPendingFilterSettingsSave() {
-  KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
-  if (!filter_settings_save_pending_) {
-    return;
-  }
-
-  SaveSettingsPreservingPendingTheme();
-  filter_settings_save_pending_ = false;
+  if (settings_save_pending_) SaveSettingsPreservingPendingTheme();
 }
 
-bool MainWindow::SaveSettingsPreservingPendingTheme() const {
-  if (!pending_theme_change_.has_value()) {
-    return settings_.SaveSettings();
-  }
+bool MainWindow::SaveSettingsPreservingPendingTheme() {
+  KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
+  const bool saved = settings_.SaveSettings(pending_theme_change_);
+  settings_save_pending_ = !saved;
+  return saved;
+}
 
-  AppSettings persisted_settings = settings_;
-  persisted_settings.theme = pending_theme_change_.value();
-  return persisted_settings.SaveSettings();
+bool MainWindow::SaveSettingsWithRetry() {
+  while (!SaveSettingsPreservingPendingTheme()) {
+    if (MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kSettingsSaveFailed),
+                    LanguageManager::GetString(StringId::kTitleError),
+                    MB_RETRYCANCEL | MB_ICONERROR) != IDRETRY) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void MainWindow::SortItems() {
@@ -2288,8 +2290,6 @@ void MainWindow::ApplyTheme() {
 }
 
 void MainWindow::RestartApplication() {
-  FlushPendingFilterSettingsSave();
-
   wchar_t exe_path[MAX_PATH] = {0};
   DWORD path_length = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
   if (path_length == 0 || path_length >= MAX_PATH) {
@@ -2332,7 +2332,7 @@ void MainWindow::RestartApplication() {
 void MainWindow::RestartAsAdministrator() {
   if (is_elevated_) return;
 
-  FlushPendingFilterSettingsSave();
+  if (settings_save_pending_ && !SaveSettingsWithRetry()) return;
 
   wchar_t exe_path[MAX_PATH] = {0};
   DWORD path_length = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
@@ -2408,11 +2408,10 @@ void MainWindow::OpenOptionsDialog() {
     } else {
       pending_theme_change_.reset();
     }
-    SaveSettingsPreservingPendingTheme();
-
     UpdateLanguageAndUI();
     UpdateTimerInterval();
 
+    if (!SaveSettingsWithRetry()) return;
     if (theme_changed &&
         MessageBoxW(hwnd_,
                     LanguageManager::GetString(StringId::kConfirmRestartTheme),
@@ -4441,19 +4440,19 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       if (MessageBoxW(hwnd_, msg_text.c_str(), title.c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
         return 0;
       }
-      if (pending_theme_change_.has_value()) {
-        settings_.theme = pending_theme_change_.value();
-        pending_theme_change_.reset();
+      while (!SaveSettingsPreservingPendingTheme()) {
+        const int response = MessageBoxW(
+            hwnd_, LanguageManager::GetString(StringId::kSettingsSaveFailedOnExit),
+            LanguageManager::GetString(StringId::kTitleError),
+            MB_YESNOCANCEL | MB_ICONERROR | MB_DEFBUTTON3);
+        if (response == IDNO) break;
+        if (response != IDYES) return 0;
       }
-      KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
-      filter_settings_save_pending_ = false;
-      settings_.SaveSettings();
       DestroyWindow(hwnd_);
       return 0;
     }
 
     case WM_DESTROY: {
-      FlushPendingFilterSettingsSave();
       StopPerformanceWorker();
       StopServiceRefreshWorker();
       HWND header = ListView_GetHeader(listview_hwnd_);
