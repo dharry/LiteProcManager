@@ -693,6 +693,7 @@ TEST_CLASS(SettingsAndMonitorTests) {
     item.name = L"svchost.exe";
     item.process_id = 2000;
     item.cpu_percent = 85.5;
+    item.cpu_percent_available = true;
     item.working_set = 1024ULL * 1024 * 600; // 600MB
     item.thread_count = 120;
 
@@ -2364,6 +2365,7 @@ TEST_CLASS(AuditFixRegressionTests) {
     first->process_id = 42;
     first->name = L"worker.exe";
     first->cpu_percent = 25.0;
+    first->cpu_percent_available = true;
     first->start_time = MakeFileTime(100);
     Assert::AreEqual(size_t{1}, service.CheckProcesses({first}).size());
     Assert::IsTrue(service.CheckProcesses({first}).empty());
@@ -2382,6 +2384,69 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::AreEqual(size_t{1}, service.GetNotifiedCacheSize());
     Assert::AreEqual(size_t{1}, service.CheckProcesses({replacement}).size());
     Assert::AreEqual(size_t{2}, service.GetNotifiedCacheSize());
+  }
+
+  TEST_METHOD(MonitorService_SkipsUnmeasuredDeltasAndAlertsForMeasuredZero) {
+    MonitorCondition low_cpu;
+    low_cpu.op = ComparisonOperator::kLessThan;
+    low_cpu.numeric_value = 1.0;
+    MonitorCondition unchanged_memory;
+    unchanged_memory.column_id = ProcessColumnId::kWorkingSetDelta;
+    unchanged_memory.op = ComparisonOperator::kEqual;
+    unchanged_memory.numeric_value = 0.0;
+
+    MonitorRule cpu_rule;
+    cpu_rule.conditions = {low_cpu};
+    MonitorRule memory_rule;
+    memory_rule.conditions = {unchanged_memory};
+    MonitorService service;
+    service.SetRules({cpu_rule, memory_rule});
+
+    auto process = std::make_shared<ProcessItem>();
+    process->process_id = 42;
+    process->start_time = MakeFileTime(200);
+    ProcessSnapshotService::ProcessTimeTrack current{
+        process->start_time, 100, 100, 0, 4096};
+    ProcessSnapshotService::ApplyProcessMetricsDelta(nullptr, current, 1000, process.get());
+    Assert::IsTrue(service.CheckProcesses({process}).empty());
+    Assert::IsTrue(low_cpu.Evaluate(*process));
+    Assert::IsTrue(unchanged_memory.Evaluate(*process));
+
+    auto previous = current;
+    previous.start_time = MakeFileTime(100);
+    ProcessSnapshotService::ApplyProcessMetricsDelta(&previous, current, 1000, process.get());
+    Assert::IsTrue(service.CheckProcesses({process}).empty());
+
+    ProcessSnapshotService::ApplyProcessMetricsDelta(&current, current, 0, process.get());
+    const auto without_cpu = service.CheckProcesses({process});
+    Assert::AreEqual(size_t{1}, without_cpu.size());
+    Assert::AreEqual(memory_rule.id, without_cpu[0].rule_id);
+
+    ProcessSnapshotService::ApplyProcessMetricsDelta(&current, current, 1000, process.get());
+    const auto with_cpu = service.CheckProcesses({process});
+    Assert::AreEqual(size_t{1}, with_cpu.size());
+    Assert::AreEqual(cpu_rule.id, with_cpu[0].rule_id);
+  }
+
+  TEST_METHOD(MonitorRule_UnmeasuredConditionDoesNotPreventOtherOrMatch) {
+    ProcessItem item;
+    item.thread_count = 12;
+    MonitorCondition low_cpu;
+    low_cpu.op = ComparisonOperator::kLessThan;
+    low_cpu.numeric_value = 1.0;
+    MonitorCondition many_threads;
+    many_threads.column_id = ProcessColumnId::kThreads;
+    many_threads.numeric_value = 10.0;
+    MonitorRule rule;
+    rule.conditions = {low_cpu, many_threads};
+    Assert::IsFalse(rule.Evaluate(item, nullptr));
+
+    rule.logical_op = LogicalOperator::kOr;
+    std::wstring reason;
+    Assert::IsTrue(rule.Evaluate(item, &reason));
+    std::wstring thread_reason;
+    Assert::IsTrue(many_threads.Evaluate(item, &thread_reason));
+    Assert::AreEqual(thread_reason, reason);
   }
 
   TEST_METHOD(MonitorService_ShouldPruneCooldownCacheOnExitAndRuleRemoval) {
@@ -2408,11 +2473,13 @@ TEST_CLASS(AuditFixRegressionTests) {
     p1->name = L"app1.exe";
     p1->process_id = 1001;
     p1->cpu_percent = 90.0;
+    p1->cpu_percent_available = true;
 
     auto p2 = std::make_shared<ProcessItem>();
     p2->name = L"app2.exe";
     p2->process_id = 1002;
     p2->cpu_percent = 90.0;
+    p2->cpu_percent_available = true;
 
     auto events = service.CheckProcesses({p1, p2});
     Assert::AreEqual(4ULL, events.size());

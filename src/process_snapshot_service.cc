@@ -238,14 +238,15 @@ SnapshotResult ProcessSnapshotService::GetSnapshot(const ProcessSnapshotOptions&
     uint64_t sys_kernel = FileTimeToUint64(kernel_ft);
     uint64_t sys_user = FileTimeToUint64(user_ft);
 
-    if (has_prev_sys_times_) {
-      uint64_t delta_k = (sys_kernel >= prev_sys_kernel_time_) ? (sys_kernel - prev_sys_kernel_time_) : 0;
-      uint64_t delta_u = (sys_user >= prev_sys_user_time_) ? (sys_user - prev_sys_user_time_) : 0;
-      delta_sys_idle = (sys_idle >= prev_sys_idle_time_) ? (sys_idle - prev_sys_idle_time_) : 0;
+    if (has_prev_sys_times_ && sys_kernel >= prev_sys_kernel_time_ &&
+        sys_user >= prev_sys_user_time_ && sys_idle >= prev_sys_idle_time_) {
+      const uint64_t delta_k = sys_kernel - prev_sys_kernel_time_;
+      const uint64_t delta_u = sys_user - prev_sys_user_time_;
+      delta_sys_idle = sys_idle - prev_sys_idle_time_;
 
       // In Windows, sys_kernel already includes idle time.
       // Therefore, (delta_k + delta_u) is the exact total CPU time across all cores.
-      delta_sys_total = delta_k + delta_u;
+      if (delta_sys_idle <= delta_k + delta_u) delta_sys_total = delta_k + delta_u;
     }
 
     prev_sys_idle_time_ = sys_idle;
@@ -684,7 +685,9 @@ void ProcessSnapshotService::ApplyProcessMetricsDelta(
   if (!item) return;
 
   item->cpu_percent = 0.0;
+  item->cpu_percent_available = false;
   item->working_set_delta = 0;
+  item->working_set_delta_available = false;
   if (!previous) return;
 
   // Reject delta calculation if PID was reused by a different process instance
@@ -697,19 +700,25 @@ void ProcessSnapshotService::ApplyProcessMetricsDelta(
     return;
   }
 
-  int64_t delta_kernel = current.kernel_time - previous->kernel_time;
-  int64_t delta_user = current.user_time - previous->user_time;
-  int64_t total_proc_delta = delta_kernel + delta_user;
+  // PID 0 is reserved for the system idle process, which has no creation time.
+  const bool same_process = current.start_time.has_value() || item->process_id == 0;
 
-  if (total_proc_delta > 0 && delta_sys_total > 0) {
+  if (delta_sys_total > 0 && previous->kernel_time >= 0 &&
+      previous->user_time >= 0 && current.kernel_time >= previous->kernel_time &&
+      current.user_time >= previous->user_time) {
+    const auto delta_kernel = static_cast<uint64_t>(current.kernel_time - previous->kernel_time);
+    const auto delta_user = static_cast<uint64_t>(current.user_time - previous->user_time);
+    const uint64_t total_proc_delta = delta_kernel + delta_user;
     double pct = (static_cast<double>(total_proc_delta) /
                   static_cast<double>(delta_sys_total)) *
                  100.0;
     item->cpu_percent = std::clamp(pct, 0.0, 100.0);
+    item->cpu_percent_available = same_process;
   }
 
   item->working_set_delta = static_cast<int64_t>(current.working_set) -
                             static_cast<int64_t>(previous->working_set);
+  item->working_set_delta_available = same_process;
 }
 
 bool ProcessSnapshotService::TerminateProcess(const ProcessItem& process) {

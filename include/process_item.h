@@ -43,13 +43,16 @@ class ProcessItem {
   std::wstring name;
   ProcessExecutionStatus status{ProcessExecutionStatus::kRunning};
   std::wstring user_name{L"-"};
+  // The process list uses numeric fallbacks. Monitoring requires a measured value.
   double cpu_percent{0.0};
+  bool cpu_percent_available{false};
 
   // Memory metrics
   uint64_t private_working_set{0};
   uint64_t working_set{0};
   uint64_t peak_working_set{0};
   int64_t working_set_delta{0};
+  bool working_set_delta_available{false};
   uint64_t commit_size{0};
   uint64_t paged_pool{0};
   uint64_t non_paged_pool{0};

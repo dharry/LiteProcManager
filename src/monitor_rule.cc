@@ -314,12 +314,21 @@ bool MonitorRule::Evaluate(const ProcessItem& item, std::wstring* out_reasons) c
   if (!MatchesProcess(item)) return false;
   if (conditions.empty()) return false;
 
+  const auto evaluate_condition = [&item](const MonitorCondition& condition,
+                                          std::wstring* detail) {
+    if ((condition.column_id == ProcessColumnId::kCpu && !item.cpu_percent_available) ||
+        (condition.column_id == ProcessColumnId::kWorkingSetDelta &&
+         !item.working_set_delta_available)) {
+      return false;
+    }
+    return condition.Evaluate(item, detail);
+  };
   std::vector<std::wstring> passed_details;
 
   if (logical_op == LogicalOperator::kAnd) {
     for (const auto& cond : conditions) {
       std::wstring detail;
-      if (!cond.Evaluate(item, &detail)) {
+      if (!evaluate_condition(cond, &detail)) {
         return false;
       }
       passed_details.push_back(detail);
@@ -329,7 +338,7 @@ bool MonitorRule::Evaluate(const ProcessItem& item, std::wstring* out_reasons) c
     bool any_passed = false;
     for (const auto& cond : conditions) {
       std::wstring detail;
-      if (cond.Evaluate(item, &detail)) {
+      if (evaluate_condition(cond, &detail)) {
         any_passed = true;
         passed_details.push_back(detail);
       }
