@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 #include "atomic_file_writer.h"
 #include "column_selector_dialog.h"
@@ -49,7 +50,7 @@ namespace lite_proc_manager {
 namespace {
 constexpr UINT kSearchDebounceMilliseconds = 150;
 constexpr UINT kFilterSaveDebounceMilliseconds = 500;
-constexpr UINT kServiceRestartResultPollMilliseconds = 100;
+constexpr UINT kServiceControlResultPollMilliseconds = 100;
 
 enum class ExportSaveResult {
   kSaved,
@@ -3262,8 +3263,8 @@ void MainWindow::StopServiceRefreshWorker() {
     service_refresh_stopping_ = true;
     service_refresh_cancellation_.store(true, std::memory_order_relaxed);
     pending_services_.reset();
-    service_restart_request_.reset();
-    service_restart_result_.reset();
+    service_control_request_.reset();
+    service_control_result_.reset();
   }
   service_refresh_cv_.notify_one();
 
@@ -3274,30 +3275,30 @@ void MainWindow::StopServiceRefreshWorker() {
 
 void MainWindow::ServiceRefreshWorker() {
   while (true) {
-    std::optional<std::wstring> restart_service;
+    std::optional<ServiceControlRequest> control_request;
     {
       std::unique_lock<std::mutex> lock(service_refresh_mutex_);
       service_refresh_cv_.wait(lock, [this] {
         return service_refresh_stopping_ || service_refresh_requested_ ||
-               service_restart_request_.has_value();
+               service_control_request_.has_value();
       });
       if (service_refresh_stopping_) return;
 
-      if (service_restart_request_) {
-        restart_service = std::move(service_restart_request_);
-        service_restart_request_.reset();
+      if (service_control_request_) {
+        control_request = std::move(service_control_request_);
+        service_control_request_.reset();
       } else {
         service_refresh_requested_ = false;
       }
     }
 
-    if (restart_service) {
-      ServiceRestartResult result;
-      result.succeeded = service_manager_service_.RestartServiceByName(
-          *restart_service, &result.error);
+    if (control_request) {
+      // Service control may block in the SCM. Keep the queue mutex available
+      // while executing it so the UI can refresh, poll, and process input.
+      auto result = ExecuteServiceControl(service_manager_service_, std::move(*control_request));
       std::lock_guard<std::mutex> lock(service_refresh_mutex_);
       if (service_refresh_stopping_) return;
-      service_restart_result_ = std::move(result);
+      service_control_result_ = std::move(result);
       continue;
     }
 
@@ -3416,82 +3417,55 @@ std::shared_ptr<ServiceItem> MainWindow::GetSelectedService() {
   return nullptr;
 }
 
-void MainWindow::StartSelectedService() {
-  auto svc = GetSelectedService();
-  if (!svc || IsServiceRestarting(svc->service_name)) return;
-
-  std::wstring err;
-  if (!service_manager_service_.StartServiceByName(svc->service_name, &err)) {
-    std::wstring msg =
-        LanguageManager::GetString(StringId::kMsgServiceStartFailed) +
-        std::wstring(L"\n") + err;
-    if (!is_elevated_) {
-      msg += L"\n\n";
-      msg += LanguageManager::GetString(StringId::kMsgAdministratorRequired);
-    }
-    MessageBoxW(hwnd_, msg.c_str(), LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
-  } else {
-    RefreshServicesData();
+namespace {
+StringId ServiceControlFailureMessage(ServiceControlAction action) {
+  switch (action) {
+    case ServiceControlAction::kStart: return StringId::kMsgServiceStartFailed;
+    case ServiceControlAction::kStop: return StringId::kMsgServiceStopFailed;
+    case ServiceControlAction::kRestart: return StringId::kMsgServiceRestartFailed;
   }
+  return StringId::kMsgServiceRestartFailed;
 }
+}  // namespace
 
-void MainWindow::StopSelectedService() {
-  auto svc = GetSelectedService();
-  if (!svc || IsServiceRestarting(svc->service_name)) return;
+void MainWindow::ControlSelectedService(ServiceControlAction action) {
+  const auto svc = GetSelectedService();
+  if (!svc || !pending_service_control_name_.empty()) return;
 
-  std::wstring err;
-  if (!service_manager_service_.StopServiceByName(svc->service_name, &err)) {
-    std::wstring msg =
-        LanguageManager::GetString(StringId::kMsgServiceStopFailed) +
-        std::wstring(L"\n") + err;
-    if (!is_elevated_) {
-      msg += L"\n\n";
-      msg += LanguageManager::GetString(StringId::kMsgAdministratorRequired);
-    }
-    MessageBoxW(hwnd_, msg.c_str(), LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
-  } else {
-    RefreshServicesData();
-  }
-}
-
-void MainWindow::RestartSelectedService() {
-  auto svc = GetSelectedService();
-  if (!svc || !restarting_service_name_.empty()) return;
-
-  // Poll the worker result only while a restart is pending.
-  if (!SetTimer(hwnd_, IDT_SERVICE_RESTART_TIMER,
-                kServiceRestartResultPollMilliseconds, nullptr)) {
-    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgServiceRestartFailed),
+  // Poll the worker result only while an operation is pending.
+  if (!SetTimer(hwnd_, IDT_SERVICE_CONTROL_TIMER,
+                kServiceControlResultPollMilliseconds, nullptr)) {
+    MessageBoxW(hwnd_, LanguageManager::GetString(ServiceControlFailureMessage(action)),
                 LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
     return;
   }
 
-  restarting_service_name_ = svc->service_name;
+  pending_service_control_name_ = svc->service_name;
   {
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
-    service_restart_request_ = restarting_service_name_;
+    service_control_request_ = ServiceControlRequest{action, pending_service_control_name_};
   }
   service_refresh_cv_.notify_one();
 }
 
-void MainWindow::CompleteServiceRestart() {
-  ServiceRestartResult result;
+void MainWindow::CompleteServiceControl() {
+  std::optional<ServiceControlResult> result;
   {
     std::lock_guard<std::mutex> lock(service_refresh_mutex_);
-    if (!service_restart_result_) return;
-    result = std::move(*service_restart_result_);
-    service_restart_result_.reset();
+    result = std::exchange(service_control_result_, std::nullopt);
   }
-  KillTimer(hwnd_, IDT_SERVICE_RESTART_TIMER);
-  restarting_service_name_.clear();
+  if (!result) return;
 
-  if (result.succeeded) {
+  KillTimer(hwnd_, IDT_SERVICE_CONTROL_TIMER);
+  pending_service_control_name_.clear();
+
+  if (result->succeeded) {
     RefreshServicesData();
     return;
   }
 
-  std::wstring msg = LanguageManager::GetString(StringId::kMsgServiceRestartFailed) +
-                     std::wstring(L"\n") + result.error;
+  std::wstring msg = LanguageManager::GetString(ServiceControlFailureMessage(result->request.action)) +
+                     std::wstring(L"\n") + result->request.service_name + L"\n" + result->error;
   if (!is_elevated_) {
     msg += L"\n\n";
     msg += LanguageManager::GetString(StringId::kMsgAdministratorRequired);
@@ -3500,14 +3474,14 @@ void MainWindow::CompleteServiceRestart() {
               MB_OK | MB_ICONERROR);
 }
 
-bool MainWindow::IsServiceRestarting(const std::wstring& service_name) const {
-  return !restarting_service_name_.empty() &&
-         _wcsicmp(restarting_service_name_.c_str(), service_name.c_str()) == 0;
+bool MainWindow::IsServiceControlPending(const std::wstring& service_name) const {
+  return !pending_service_control_name_.empty() &&
+         _wcsicmp(pending_service_control_name_.c_str(), service_name.c_str()) == 0;
 }
 
 void MainWindow::ChangeSelectedServiceStartupType(DWORD start_type) {
   auto svc = GetSelectedService();
-  if (!svc || IsServiceRestarting(svc->service_name)) return;
+  if (!svc || IsServiceControlPending(svc->service_name)) return;
 
   std::wstring err;
   if (!service_manager_service_.ChangeStartupType(svc->service_name, start_type, &err)) {
@@ -3537,10 +3511,10 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   bool is_running = (svc->state == SERVICE_RUNNING);
   bool is_stopped = (svc->state == SERVICE_STOPPED);
 
-  const bool is_restarting = IsServiceRestarting(svc->service_name);
-  UINT start_flags = is_stopped && !is_restarting ? MF_STRING : (MF_STRING | MF_GRAYED);
-  UINT stop_flags = is_running && !is_restarting ? MF_STRING : (MF_STRING | MF_GRAYED);
-  UINT restart_flags = is_running && restarting_service_name_.empty()
+  const bool control_idle = pending_service_control_name_.empty();
+  UINT start_flags = is_stopped && control_idle ? MF_STRING : (MF_STRING | MF_GRAYED);
+  UINT stop_flags = is_running && control_idle ? MF_STRING : (MF_STRING | MF_GRAYED);
+  UINT restart_flags = is_running && control_idle
                            ? MF_STRING : (MF_STRING | MF_GRAYED);
 
   AppendMenuW(service_context_menu_, start_flags, IDM_SERVICE_START, LanguageManager::GetString(StringId::kMenuServiceStart));
@@ -3558,7 +3532,8 @@ void MainWindow::ShowServiceContextMenu(int x, int y) {
   AppendMenuW(startup_sub, auto_check, IDM_SERVICE_STARTUP_AUTO, LanguageManager::GetString(StringId::kServiceStartTypeAuto));
   AppendMenuW(startup_sub, manual_check, IDM_SERVICE_STARTUP_MANUAL, LanguageManager::GetString(StringId::kServiceStartTypeManual));
   AppendMenuW(startup_sub, disabled_check, IDM_SERVICE_STARTUP_DISABLED, LanguageManager::GetString(StringId::kServiceStartTypeDisabled));
-  const UINT startup_flags = is_restarting ? (MF_POPUP | MF_GRAYED) : MF_POPUP;
+  const UINT startup_flags = IsServiceControlPending(svc->service_name)
+                                 ? (MF_POPUP | MF_GRAYED) : MF_POPUP;
   AppendMenuW(service_context_menu_, startup_flags, reinterpret_cast<UINT_PTR>(startup_sub), LanguageManager::GetString(StringId::kMenuServiceStartup));
 
   AppendMenuW(service_context_menu_, MF_SEPARATOR, 0, nullptr);
@@ -3914,8 +3889,8 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         }
       } else if (wparam == IDT_FILTER_SAVE_TIMER) {
         FlushPendingFilterSettingsSave();
-      } else if (wparam == IDT_SERVICE_RESTART_TIMER) {
-        CompleteServiceRestart();
+      } else if (wparam == IDT_SERVICE_CONTROL_TIMER) {
+        CompleteServiceControl();
       }
       return 0;
     }
@@ -4109,13 +4084,13 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
 
         // Service Commands
         case IDM_SERVICE_START:
-          StartSelectedService();
+          ControlSelectedService(ServiceControlAction::kStart);
           break;
         case IDM_SERVICE_STOP:
-          StopSelectedService();
+          ControlSelectedService(ServiceControlAction::kStop);
           break;
         case IDM_SERVICE_RESTART:
-          RestartSelectedService();
+          ControlSelectedService(ServiceControlAction::kRestart);
           break;
         case IDM_SERVICE_STARTUP_AUTO:
           ChangeSelectedServiceStartupType(SERVICE_AUTO_START);
@@ -4449,7 +4424,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       KillTimer(hwnd_, IDT_REFRESH_TIMER);
       KillTimer(hwnd_, IDT_SEARCH_DEBOUNCE_TIMER);
       KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
-      KillTimer(hwnd_, IDT_SERVICE_RESTART_TIMER);
+      KillTimer(hwnd_, IDT_SERVICE_CONTROL_TIMER);
       performance_view_.Destroy();
       PostQuitMessage(0);
       return 0;

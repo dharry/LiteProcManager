@@ -78,11 +78,6 @@ class MainWindow {
     std::optional<ProcessIdentity> first_visible_item;
   };
 
-  struct ServiceRestartResult {
-    bool succeeded{false};
-    std::wstring error;
-  };
-
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
   LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 
@@ -168,11 +163,9 @@ class MainWindow {
   void UpdateServiceListView();
   void SortServices();
   std::shared_ptr<ServiceItem> GetSelectedService();
-  void StartSelectedService();
-  void StopSelectedService();
-  void RestartSelectedService();
-  void CompleteServiceRestart();
-  bool IsServiceRestarting(const std::wstring& service_name) const;
+  void ControlSelectedService(ServiceControlAction action);
+  void CompleteServiceControl();
+  bool IsServiceControlPending(const std::wstring& service_name) const;
   void ChangeSelectedServiceStartupType(DWORD start_type);
   void ShowServiceContextMenu(int x, int y);
   void GoToSelectedServiceProcess();
@@ -283,10 +276,10 @@ class MainWindow {
   };
   // Guarded by service_refresh_mutex_. One wake-up covers the pending result.
   std::optional<ServiceRefreshResult> pending_services_;
-  std::optional<std::wstring> service_restart_request_;
-  std::optional<ServiceRestartResult> service_restart_result_;
+  std::optional<ServiceControlRequest> service_control_request_;
+  std::optional<ServiceControlResult> service_control_result_;
   // UI-thread state, retained until the completion result is processed.
-  std::wstring restarting_service_name_;
+  std::wstring pending_service_control_name_;
 
   HBRUSH search_active_brush_{nullptr};
   HFONT list_font_{nullptr};

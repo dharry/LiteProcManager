@@ -14,11 +14,44 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "service_item.h"
 
 namespace lite_proc_manager {
+
+enum class ServiceControlAction { kStart, kStop, kRestart };
+
+struct ServiceControlRequest {
+  ServiceControlAction action;
+  std::wstring service_name;
+};
+
+struct ServiceControlResult {
+  ServiceControlRequest request;
+  bool succeeded{false};
+  std::wstring error;
+};
+
+template <typename ServiceManager>
+ServiceControlResult ExecuteServiceControl(ServiceManager& manager,
+                                           ServiceControlRequest request) {
+  ServiceControlResult result{std::move(request), false, {}};
+  const auto& name = result.request.service_name;
+  switch (result.request.action) {
+    case ServiceControlAction::kStart:
+      result.succeeded = manager.StartServiceByName(name, &result.error);
+      break;
+    case ServiceControlAction::kStop:
+      result.succeeded = manager.StopServiceByName(name, &result.error);
+      break;
+    case ServiceControlAction::kRestart:
+      result.succeeded = manager.RestartServiceByName(name, &result.error);
+      break;
+  }
+  return result;
+}
 
 class ServiceManagerService {
  public:

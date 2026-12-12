@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <memory>
 #include <set>
@@ -1636,6 +1637,73 @@ TEST_CLASS(TrayTooltipTests) {
 
 TEST_CLASS(AuditFixRegressionTests) {
  public:
+  TEST_METHOD(ServiceControl_DispatchesDelayedCallsForTheCapturedService) {
+    struct FakeServiceManager {
+      std::promise<void>& entered;
+      std::shared_future<void> finish;
+      std::optional<ServiceControlAction> action;
+      std::wstring name;
+
+      bool Record(ServiceControlAction requested_action,
+                  const std::wstring& requested_name, std::wstring* error) {
+        action = requested_action;
+        name = requested_name;
+        entered.set_value();
+        finish.wait();
+        if (requested_action == ServiceControlAction::kStop) {
+          *error = L"Simulated timeout";
+          return false;
+        }
+        return true;
+      }
+
+      bool StartServiceByName(const std::wstring& selected, std::wstring* error) {
+        return Record(ServiceControlAction::kStart, selected, error);
+      }
+      bool StopServiceByName(const std::wstring& selected, std::wstring* error) {
+        return Record(ServiceControlAction::kStop, selected, error);
+      }
+      bool RestartServiceByName(const std::wstring& selected, std::wstring* error) {
+        return Record(ServiceControlAction::kRestart, selected, error);
+      }
+    };
+
+    for (const auto action : {ServiceControlAction::kStart, ServiceControlAction::kStop,
+                              ServiceControlAction::kRestart}) {
+      std::promise<void> entered;
+      std::promise<void> finish;
+      auto entered_future = entered.get_future();
+      FakeServiceManager manager{entered, finish.get_future().share(), std::nullopt, {}};
+      std::wstring selected_name = L"OriginalService";
+      auto work = std::async(std::launch::async,
+                             [&manager, request = ServiceControlRequest{action, selected_name}] {
+        return ExecuteServiceControl(manager, request);
+      });
+
+      const bool started = entered_future.wait_for(std::chrono::seconds(5)) ==
+                           std::future_status::ready;
+      selected_name = L"OtherService";
+      const bool blocked = work.wait_for(std::chrono::milliseconds(0)) ==
+                           std::future_status::timeout;
+      finish.set_value();
+      const auto result = work.get();
+
+      Assert::IsTrue(started && blocked);
+      Assert::IsTrue(manager.action == action);
+      Assert::AreEqual(std::wstring(L"OriginalService"), manager.name);
+      Assert::IsTrue(result.request.action == action);
+      Assert::AreEqual(std::wstring(L"OriginalService"), result.request.service_name);
+      Assert::IsTrue(result.request.service_name != selected_name);
+      if (action == ServiceControlAction::kStop) {
+        Assert::IsFalse(result.succeeded);
+        Assert::AreEqual(std::wstring(L"Simulated timeout"), result.error);
+      } else {
+        Assert::IsTrue(result.succeeded);
+        Assert::IsTrue(result.error.empty());
+      }
+    }
+  }
+
   TEST_METHOD(ServiceRestart_ShouldFailOnStopErrorAndTimeoutWithoutStarting) {
     // 1. Stop request fails -> must return false and never call start_service
     {
