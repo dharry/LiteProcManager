@@ -2,6 +2,9 @@
 
 #include "CppUnitTest.h"
 
+#include <windows.h>
+#include <aclapi.h>
+
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -13,6 +16,7 @@
 #include <vector>
 
 #include "../include/app_settings.h"
+#include "../include/atomic_file_writer.h"
 #include "../include/icon_helper.h"
 #include "../include/json_helper.h"
 #include "../include/main_layout.h"
@@ -1742,6 +1746,76 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsFalse(filter.ParseCondition().has_value());
     filter.column = ProcessColumnId::kName;
     Assert::AreEqual(filter.value, filter.ParseCondition().value().string_value);
+  }
+
+  TEST_METHOD(AtomicFileWriter_ProtectsStagingAndPreservesDestinationDacl) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    Assert::IsTrue(length > 0 && length < MAX_PATH);
+    Assert::IsTrue(GetTempFileNameW(directory, L"lpm", 0, path) != 0);
+    struct Cleanup {
+      std::wstring path;
+      ~Cleanup() { if (!path.empty()) DeleteFileW(path.c_str()); }
+    } target{path}, staging{};
+
+    using atomic_file_writer_detail::LocalFreeDeleter;
+    HANDLE staged = atomic_file_writer_detail::CreateStagingFile(
+        target.path, true, &staging.path);
+    Assert::IsTrue(staged != INVALID_HANDLE_VALUE);
+    Assert::IsTrue(CloseHandle(staged) != FALSE);
+
+    PACL staging_dacl = nullptr;
+    PSECURITY_DESCRIPTOR staging_security = nullptr;
+    Assert::AreEqual(static_cast<DWORD>(ERROR_SUCCESS), GetNamedSecurityInfoW(
+        staging.path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, &staging_dacl, nullptr, &staging_security));
+    std::unique_ptr<void, LocalFreeDeleter<void>> staging_owner(staging_security);
+    SECURITY_DESCRIPTOR_CONTROL control{};
+    DWORD revision = 0;
+    Assert::IsTrue(GetSecurityDescriptorControl(
+        staging_security, &control, &revision) != FALSE);
+    Assert::IsTrue((control & SE_DACL_PROTECTED) != 0);
+    Assert::IsTrue(staging_dacl && staging_dacl->AceCount == 2);
+    void* system_ace = nullptr;
+    Assert::IsTrue(GetAce(staging_dacl, 0, &system_ace) != FALSE);
+    Assert::IsTrue(static_cast<const ACE_HEADER*>(system_ace)->AceType ==
+                   ACCESS_ALLOWED_ACE_TYPE);
+    auto* allowed_ace = static_cast<ACCESS_ALLOWED_ACE*>(system_ace);
+    Assert::IsTrue(IsWellKnownSid(&allowed_ace->SidStart, WinLocalSystemSid) != FALSE);
+
+    // Give the target an ACL distinct from staging by keeping only the user ACE.
+    Assert::IsTrue(DeleteAce(staging_dacl, 0) != FALSE);
+    Assert::AreEqual(static_cast<DWORD>(ERROR_SUCCESS), SetNamedSecurityInfoW(
+        path, SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, staging_dacl, nullptr));
+    Assert::IsTrue(WriteFileAtomically(target.path, "updated"));
+
+    PACL final_dacl = nullptr;
+    PSECURITY_DESCRIPTOR final_security = nullptr;
+    Assert::AreEqual(static_cast<DWORD>(ERROR_SUCCESS), GetNamedSecurityInfoW(
+        path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr,
+        &final_dacl, nullptr, &final_security));
+    std::unique_ptr<void, LocalFreeDeleter<void>> final_owner(final_security);
+    Assert::IsTrue(final_dacl && final_dacl->AceCount == 1);
+    void* expected_ace = nullptr;
+    void* actual_ace = nullptr;
+    Assert::IsTrue(GetAce(staging_dacl, 0, &expected_ace) != FALSE);
+    Assert::IsTrue(GetAce(final_dacl, 0, &actual_ace) != FALSE);
+    const auto ace_size = static_cast<const ACE_HEADER*>(expected_ace)->AceSize;
+    Assert::IsTrue(ace_size == static_cast<const ACE_HEADER*>(actual_ace)->AceSize);
+    Assert::IsTrue(std::memcmp(expected_ace, actual_ace, ace_size) == 0);
+
+    HANDLE locked = CreateFileW(path, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    Assert::IsTrue(locked != INVALID_HANDLE_VALUE);
+    const bool replaced_locked = WriteFileAtomically(target.path, "unsaved");
+    CloseHandle(locked);
+    Assert::IsFalse(replaced_locked);
+    std::ifstream file(path, std::ios::binary);
+    const std::string contents{std::istreambuf_iterator<char>(file), {}};
+    Assert::AreEqual(std::string{"updated"}, contents);
   }
 
   TEST_METHOD(SettingsLoadFailure_PreservesOriginalFile) {

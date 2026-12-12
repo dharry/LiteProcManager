@@ -19,6 +19,7 @@
 #include <limits>
 #include <sstream>
 
+#include "atomic_file_writer.h"
 #include "column_selector_dialog.h"
 #include "language_manager.h"
 #include "monitor_dialog.h"
@@ -49,7 +50,6 @@ namespace {
 constexpr UINT kSearchDebounceMilliseconds = 150;
 constexpr UINT kFilterSaveDebounceMilliseconds = 500;
 constexpr UINT kServiceRestartResultPollMilliseconds = 100;
-std::atomic_uint32_t g_export_temporary_file_sequence{0};
 
 enum class ExportSaveResult {
   kSaved,
@@ -182,59 +182,7 @@ bool WriteUtf8ExportFileAtomically(const std::wstring& path,
     return false;
   }
 
-  std::wstring temporary_path;
-  HANDLE temporary_file = INVALID_HANDLE_VALUE;
-  for (int attempt = 0; attempt < 16; ++attempt) {
-    uint32_t sequence = g_export_temporary_file_sequence.fetch_add(
-        1, std::memory_order_relaxed);
-    temporary_path = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
-                     L"." + std::to_wstring(sequence);
-    temporary_file = CreateFileW(
-        temporary_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (temporary_file != INVALID_HANDLE_VALUE) break;
-    DWORD error = GetLastError();
-    if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS) {
-      return false;
-    }
-  }
-  if (temporary_file == INVALID_HANDLE_VALUE) return false;
-
-  bool succeeded = true;
-  size_t written_total = 0;
-  while (written_total < utf8.size()) {
-    DWORD write_size = static_cast<DWORD>(std::min<size_t>(
-        utf8.size() - written_total, std::numeric_limits<DWORD>::max()));
-    DWORD written = 0;
-    if (!WriteFile(temporary_file, utf8.data() + written_total, write_size,
-                   &written, nullptr) ||
-        written == 0) {
-      succeeded = false;
-      break;
-    }
-    written_total += written;
-  }
-  if (succeeded && !FlushFileBuffers(temporary_file)) succeeded = false;
-  if (!CloseHandle(temporary_file)) succeeded = false;
-
-  if (!succeeded) {
-    DeleteFileW(temporary_path.c_str());
-    return false;
-  }
-  if (ReplaceFileW(path.c_str(), temporary_path.c_str(), nullptr, 0, nullptr,
-                   nullptr)) {
-    return true;
-  }
-
-  DWORD replace_error = GetLastError();
-  if ((replace_error == ERROR_FILE_NOT_FOUND ||
-       replace_error == ERROR_PATH_NOT_FOUND) &&
-      MoveFileExW(temporary_path.c_str(), path.c_str(),
-                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-    return true;
-  }
-  DeleteFileW(temporary_path.c_str());
-  return false;
+  return WriteFileAtomically(path, utf8);
 }
 
 ExportSaveResult PromptAndSaveExportFile(

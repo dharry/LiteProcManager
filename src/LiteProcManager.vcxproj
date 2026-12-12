@@ -102,6 +102,7 @@
     <ClInclude Include="..\include\column_selector_dialog.h" />
     <ClInclude Include="..\include\icon_helper.h" />
     <ClInclude Include="..\include\json_helper.h" />
+    <ClInclude Include="..\include\atomic_file_writer.h" />
     <ClInclude Include="..\include\language_manager.h" />
     <ClInclude Include="..\include\main_window.h" />
     <ClInclude Include="..\include\monitor_dialog.h" />

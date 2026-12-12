@@ -6,11 +6,11 @@
 #include <shlobj.h>
 
 #include <algorithm>
-#include <atomic>
 #include <fstream>
 #include <limits>
 #include <unordered_set>
 
+#include "atomic_file_writer.h"
 #include "json_helper.h"
 
 namespace lite_proc_manager {
@@ -29,7 +29,6 @@ constexpr int kMinColumnWidth = 30;
 constexpr int kMaxColumnWidth = 2000;
 constexpr int kMinCooldownSeconds = 1;
 constexpr int kMaxCooldownSeconds = 3600;
-std::atomic_uint32_t g_temporary_file_sequence{0};
 
 bool IsValidProcessColumnId(int id, const std::vector<ProcessColumnInfo>& default_cols) {
   return std::any_of(default_cols.begin(), default_cols.end(),
@@ -107,72 +106,9 @@ bool WriteUtf8File(const std::wstring& path, const std::wstring& wide_content) {
     return false;
   }
 
-  std::wstring temporary_path;
-  HANDLE temporary_file = INVALID_HANDLE_VALUE;
-  for (int attempt = 0; attempt < 16; ++attempt) {
-    uint32_t sequence = g_temporary_file_sequence.fetch_add(1, std::memory_order_relaxed);
-    temporary_path = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
-                     L"." + std::to_wstring(sequence);
-    temporary_file = CreateFileW(
-        temporary_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (temporary_file != INVALID_HANDLE_VALUE) {
-      break;
-    }
-    DWORD create_error = GetLastError();
-    if (create_error != ERROR_FILE_EXISTS &&
-        create_error != ERROR_ALREADY_EXISTS) {
-      return false;
-    }
-  }
-  if (temporary_file == INVALID_HANDLE_VALUE) {
-    return false;
-  }
-
-  bool write_succeeded = true;
-  size_t written_total = 0;
-  while (written_total < utf8_content.size()) {
-    size_t remaining = utf8_content.size() - written_total;
-    DWORD write_size = static_cast<DWORD>(std::min<size_t>(
-        remaining, std::numeric_limits<DWORD>::max()));
-    DWORD bytes_written = 0;
-    if (!WriteFile(temporary_file, utf8_content.data() + written_total,
-                   write_size, &bytes_written, nullptr) ||
-        bytes_written == 0) {
-      write_succeeded = false;
-      break;
-    }
-    written_total += bytes_written;
-  }
-
-  if (write_succeeded && !FlushFileBuffers(temporary_file)) {
-    write_succeeded = false;
-  }
-  if (!CloseHandle(temporary_file)) {
-    write_succeeded = false;
-  }
-
-  if (!write_succeeded) {
-    DeleteFileW(temporary_path.c_str());
-    return false;
-  }
-
-  if (ReplaceFileW(path.c_str(), temporary_path.c_str(), nullptr, 0,
-                   nullptr, nullptr)) {
-    return true;
-  }
-
-  DWORD replace_error = GetLastError();
-  if ((replace_error == ERROR_FILE_NOT_FOUND ||
-       replace_error == ERROR_PATH_NOT_FOUND) &&
-      MoveFileExW(temporary_path.c_str(), path.c_str(),
-                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-    return true;
-  }
-
-  DeleteFileW(temporary_path.c_str());
-  return false;
+  return WriteFileAtomically(path, utf8_content);
 }
+
 }  // namespace
 
 AppSettings::AppSettings() : columns(ProcessColumnInfo::GetDefaultColumns()) {}
