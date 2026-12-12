@@ -1594,6 +1594,25 @@ TEST_CLASS(ColumnMenuTests) {
     }
     Assert::AreEqual(initial_visible - 1, new_visible);
   }
+
+  TEST_METHOD(SortIndexFollowsTheColumnThroughVisibilityAndOrderChanges) {
+    using Id = ProcessColumnId;
+    const std::vector<Id> previous{Id::kName, Id::kPid, Id::kStatus, Id::kUserName,
+                                   Id::kCpu, Id::kPrivateWorkingSet};
+    const std::vector<Id> without_user{Id::kName, Id::kPid, Id::kStatus, Id::kCpu,
+                                       Id::kPrivateWorkingSet};
+    const std::vector<Id> moved{Id::kName, Id::kCpu, Id::kPid, Id::kStatus,
+                                Id::kPrivateWorkingSet};
+    const std::vector<Id> without_cpu{Id::kName, Id::kPid, Id::kStatus,
+                                      Id::kPrivateWorkingSet};
+    const int cpu_after_hide = ProcessColumnInfo::RemapSortIndex(previous, without_user, 4);
+    Assert::AreEqual(3, cpu_after_hide);
+    const int cpu_after_move = ProcessColumnInfo::RemapSortIndex(without_user, moved, cpu_after_hide);
+    Assert::AreEqual(1, cpu_after_move);
+    const int cleared = ProcessColumnInfo::RemapSortIndex(moved, without_cpu, cpu_after_move);
+    Assert::AreEqual(-1, cleared);
+    Assert::AreEqual(-1, ProcessColumnInfo::RemapSortIndex(without_cpu, previous, cleared));
+  }
 };
 
 TEST_CLASS(TrayTooltipTests) {

@@ -2,7 +2,19 @@
 
 #include "language_manager.h"
 
+#include <algorithm>
+
 namespace lite_proc_manager {
+
+int ProcessColumnInfo::RemapSortIndex(
+    const std::vector<ProcessColumnId>& previous,
+    const std::vector<ProcessColumnId>& current, int previous_index) {
+  if (previous_index < 0 || previous_index >= static_cast<int>(previous.size())) {
+    return -1;
+  }
+  const auto position = std::find(current.begin(), current.end(), previous[previous_index]);
+  return position == current.end() ? -1 : static_cast<int>(position - current.begin());
+}
 
 std::vector<ProcessColumnInfo> ProcessColumnInfo::GetDefaultColumns() {
   std::vector<ProcessColumnInfo> cols = {

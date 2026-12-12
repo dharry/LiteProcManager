@@ -67,6 +67,9 @@ struct ProcessColumnInfo {
   int order;
 
   static std::vector<ProcessColumnInfo> GetDefaultColumns();
+  static int RemapSortIndex(const std::vector<ProcessColumnId>& previous,
+                            const std::vector<ProcessColumnId>& current,
+                            int previous_index);
 };
 
 }  // namespace lite_proc_manager

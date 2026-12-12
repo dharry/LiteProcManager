@@ -1115,12 +1115,12 @@ void MainWindow::RebuildListViewColumns() {
     ListView_DeleteColumn(listview_hwnd_, i);
   }
 
-  visible_process_columns_.clear();
+  std::vector<ProcessColumnId> visible_columns;
   int col_index = 0;
   for (const auto& col : settings_.columns) {
     if (!col.visible) continue;
 
-    visible_process_columns_.push_back(col.id);
+    visible_columns.push_back(col.id);
 
     LVCOLUMNW lvc = {0};
     lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT | LVCF_SUBITEM;
@@ -1133,6 +1133,11 @@ void MainWindow::RebuildListViewColumns() {
     col_index++;
   }
 
+  if (!visible_process_columns_.empty()) {
+    sort_column_index_ = ProcessColumnInfo::RemapSortIndex(
+        visible_process_columns_, visible_columns, sort_column_index_);
+  }
+  visible_process_columns_.swap(visible_columns);
   ThemeManager::ApplyListViewHeaderTheme(listview_hwnd_, settings_.theme, sort_column_index_, sort_ascending_);
 }
 
@@ -1577,16 +1582,12 @@ bool MainWindow::SaveSettingsWithRetry() {
 }
 
 void MainWindow::SortItems() {
-  std::vector<ProcessColumnInfo> visible_cols;
-  for (const auto& col : settings_.columns) {
-    if (col.visible) visible_cols.push_back(col);
-  }
-
-  if (sort_column_index_ < 0 || sort_column_index_ >= static_cast<int>(visible_cols.size())) {
+  if (sort_column_index_ < 0 ||
+      sort_column_index_ >= static_cast<int>(visible_process_columns_.size())) {
     return;
   }
 
-  auto col_id = visible_cols[sort_column_index_].id;
+  const auto col_id = visible_process_columns_[sort_column_index_];
 
   auto comparator = [col_id](const std::shared_ptr<ProcessItem>& a,
                              const std::shared_ptr<ProcessItem>& b) -> bool {
@@ -2523,12 +2524,6 @@ void MainWindow::HideColumnByIndex(int visible_col_index) {
   size_t target_idx = visible_indices[visible_col_index];
   settings_.columns[target_idx].visible = false;
   SaveSettingsPreservingPendingTheme();
-
-  if (sort_column_index_ == visible_col_index) {
-    sort_column_index_ = -1;
-  } else if (sort_column_index_ > visible_col_index) {
-    sort_column_index_--;
-  }
 
   RebuildListViewColumns();
   UpdateListView();
