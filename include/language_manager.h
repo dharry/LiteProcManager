@@ -26,6 +26,7 @@ enum class StringId {
   // Menu & Toolbar
   kMenuFile,
   kMenuView,
+  kMenuSettings,
   kMenuOptions,
   kMenuMonitorRules,
   kMenuHideColumn,

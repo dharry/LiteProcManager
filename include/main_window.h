@@ -91,6 +91,8 @@ class MainWindow {
   void ApplyConditionFilter();
   void OnFilterConditionChanged(bool refresh_snapshot = false);
   void ShowSavedFiltersMenu();
+  void ManageSavedFilters();
+  void SaveSavedFilters(std::vector<SavedProcessFilter>& draft);
   SavedProcessFilter CaptureFilter() const;
   void ApplySavedFilter(const SavedProcessFilter& filter);
   void ScheduleFilterSettingsSave();

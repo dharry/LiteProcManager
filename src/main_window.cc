@@ -1303,11 +1303,11 @@ void MainWindow::ApplySavedFilter(const SavedProcessFilter& filter) {
 }
 
 void MainWindow::ShowSavedFiltersMenu() {
-  auto& filters = settings_.saved_filters;
+  const auto& filters = settings_.saved_filters;
   const auto current = CaptureFilter();
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  constexpr UINT kSave = 1, kManage = 2, kFirstFilter = 3;
+  constexpr UINT kSave = 1, kFirstFilter = 2;
   for (size_t i = 0; i < filters.size(); ++i) {
     const auto& f = filters[i];
     bool matches = current.query == f.query && current.column == f.column &&
@@ -1322,8 +1322,6 @@ void MainWindow::ShowSavedFiltersMenu() {
   }
   if (!filters.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kSave, LanguageManager::GetString(StringId::kSaveFilter));
-  AppendMenuW(menu, MF_STRING | (filters.empty() ? MF_GRAYED : 0), kManage,
-              LanguageManager::GetString(StringId::kManageFilters));
 
   RECT rect{};
   GetWindowRect(saved_filters_btn_, &rect);
@@ -1334,24 +1332,34 @@ void MainWindow::ShowSavedFiltersMenu() {
     ApplySavedFilter(filters[cmd - kFirstFilter]);
     return;
   }
-  if (cmd != kSave && cmd != kManage) return;
-  if (cmd == kSave && !current.ParseCondition()) {
+  if (cmd != kSave) return;
+  if (!current.ParseCondition()) {
     MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kMsgInvalidRuleThreshold),
                 LanguageManager::GetString(StringId::kTitleError), MB_OK | MB_ICONERROR);
     SetFocus(filter_val_edit_);
     return;
   }
   auto draft = filters;
-  bool accepted = cmd == kSave
-      ? SaveFilterDialog(hwnd_, settings_.theme, ui_font_, current, draft)
-      : ManageFiltersDialog(hwnd_, settings_.theme, ui_font_, draft);
-  if (accepted) {
+  if (SaveFilterDialog(hwnd_, settings_.theme, ui_font_, current, draft)) {
+    SaveSavedFilters(draft);
+  }
+}
+
+void MainWindow::ManageSavedFilters() {
+  if (settings_.saved_filters.empty()) return;
+  auto draft = settings_.saved_filters;
+  if (ManageFiltersDialog(hwnd_, settings_.theme, ui_font_, draft)) {
+    SaveSavedFilters(draft);
+  }
+}
+
+void MainWindow::SaveSavedFilters(std::vector<SavedProcessFilter>& draft) {
+  auto& filters = settings_.saved_filters;
+  filters.swap(draft);
+  if (!SaveSettingsPreservingPendingTheme()) {
     filters.swap(draft);
-    if (!SaveSettingsPreservingPendingTheme()) {
-      filters.swap(draft);
-      MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kFilterSaveFailed),
-                  LanguageManager::GetString(StringId::kTitleInfo), MB_OK | MB_ICONERROR);
-    }
+    MessageBoxW(hwnd_, LanguageManager::GetString(StringId::kFilterSaveFailed),
+                LanguageManager::GetString(StringId::kTitleInfo), MB_OK | MB_ICONERROR);
   }
 }
 
@@ -2752,17 +2760,21 @@ void MainWindow::UpdateLanguageAndUI() {
     AppendMenuW(file_menu, MF_SEPARATOR, 0, nullptr);
   }
   AppendMenuW(file_menu, MF_STRING, IDM_REFRESH_NOW, LanguageManager::GetString(StringId::kMenuRefreshNow));
-  AppendMenuW(file_menu, MF_STRING, IDM_OPTIONS, LanguageManager::GetString(StringId::kMenuOptions));
   AppendMenuW(file_menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(file_menu, MF_STRING, IDM_TRAY_EXIT, LanguageManager::GetString(StringId::kMenuExit));
   AppendMenuW(new_menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file_menu), LanguageManager::GetString(StringId::kMenuFile));
 
   HMENU view_menu = CreatePopupMenu();
   AppendMenuW(view_menu, MF_STRING, IDM_SELECT_COLUMNS, LanguageManager::GetString(StringId::kMenuSelectColumns));
-  AppendMenuW(view_menu, MF_STRING, IDM_MONITOR_SETTINGS, LanguageManager::GetString(StringId::kMenuMonitorRules));
   AppendMenuW(view_menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(view_menu, MF_STRING, IDM_ALWAYS_ON_TOP, LanguageManager::GetString(StringId::kMenuAlwaysOnTop));
   AppendMenuW(new_menu, MF_POPUP, reinterpret_cast<UINT_PTR>(view_menu), LanguageManager::GetString(StringId::kMenuView));
+
+  HMENU settings_menu = CreatePopupMenu();
+  AppendMenuW(settings_menu, MF_STRING, IDM_MANAGE_SAVED_FILTERS, LanguageManager::GetString(StringId::kManageFilters));
+  AppendMenuW(settings_menu, MF_STRING, IDM_MONITOR_SETTINGS, LanguageManager::GetString(StringId::kMenuMonitorRules));
+  AppendMenuW(settings_menu, MF_STRING, IDM_OPTIONS, LanguageManager::GetString(StringId::kMenuOptions));
+  AppendMenuW(new_menu, MF_POPUP, reinterpret_cast<UINT_PTR>(settings_menu), LanguageManager::GetString(StringId::kMenuSettings));
 
   HMENU help_menu = CreatePopupMenu();
   wchar_t version_label[128] = {0};
@@ -3813,6 +3825,11 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
       break;
     }
 
+    case WM_INITMENU:
+      EnableMenuItem(reinterpret_cast<HMENU>(wparam), IDM_MANAGE_SAVED_FILTERS,
+                     MF_BYCOMMAND | (settings_.saved_filters.empty() ? MF_GRAYED : MF_ENABLED));
+      break;
+
     case WM_DPICHANGED: {
       OnDpiChanged(HIWORD(wparam), reinterpret_cast<const RECT*>(lparam));
       return 0;
@@ -3990,6 +4007,10 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         case IDC_BTN_OPTIONS:
         case IDM_OPTIONS:
           OpenOptionsDialog();
+          break;
+
+        case IDM_MANAGE_SAVED_FILTERS:
+          ManageSavedFilters();
           break;
 
         case IDM_ABOUT:

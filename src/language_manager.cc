@@ -91,6 +91,7 @@ UINT StringIdToResourceId(StringId id) {
     // Menus
     case StringId::kMenuFile: return IDS_MENU_FILE;
     case StringId::kMenuView: return IDS_MENU_VIEW;
+    case StringId::kMenuSettings: return IDS_MENU_SETTINGS;
     case StringId::kMenuOptions: return IDS_MENU_OPTIONS;
     case StringId::kMenuMonitorRules: return IDS_MENU_MONITOR_RULES;
     case StringId::kMenuHideColumn: return IDS_MENU_HIDE_COLUMN;

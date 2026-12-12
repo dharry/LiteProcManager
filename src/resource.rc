@@ -273,6 +273,7 @@ BEGIN
     // Menus
     IDS_MENU_FILE                  "ファイル(&F)"
     IDS_MENU_VIEW                  "表示(&V)"
+    IDS_MENU_SETTINGS              "設定(&S)"
     IDS_MENU_OPTIONS               "ユーザー設定(&O)..."
     IDS_MENU_MONITOR_RULES         "プロセス監視ルール(&M)..."
     IDS_MENU_SELECT_COLUMNS        "列の選択(&C)..."
@@ -650,6 +651,7 @@ BEGIN
     // Menus
     IDS_MENU_FILE                  "&File"
     IDS_MENU_VIEW                  "&View"
+    IDS_MENU_SETTINGS              "&Settings"
     IDS_MENU_OPTIONS               "User &Options..."
     IDS_MENU_MONITOR_RULES         "Process &Monitor Rules..."
     IDS_MENU_SELECT_COLUMNS        "Select &Columns..."

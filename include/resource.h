@@ -46,6 +46,7 @@
 #define IDM_TOGGLE_THEME                233
 #define IDM_OPTIONS                     234
 #define IDM_HIDE_COLUMN                 235
+#define IDM_MANAGE_SAVED_FILTERS        236
 
 #define IDM_TRAY_RESTORE                240
 #define IDM_TRAY_EXIT                   241
@@ -559,6 +560,7 @@
 #define IDS_MSG_SERVICE_ENUM_FAILED     10415
 #define IDS_SETTINGS_SAVE_FAILED       10417
 #define IDS_SETTINGS_SAVE_FAILED_ON_EXIT 10418
+#define IDS_MENU_SETTINGS              10419
 #define IDS_WINDOW_PICKER               10400
 #define IDS_PICKED_PROCESS_UNAVAILABLE  10401
 #define IDS_SEARCH_PLACEHOLDER_SERVICE  10399
