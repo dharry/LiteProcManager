@@ -1979,6 +1979,45 @@ TEST_CLASS(AuditFixRegressionTests) {
     Assert::IsTrue(AppSettings::LoadFrom(L"", path).monitor_rules.size() == 1);
   }
 
+  TEST_METHOD(SettingsWindowPlacement_PreservesRestoredSizeAcrossRestarts) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    Assert::IsTrue(length > 0 && length < MAX_PATH);
+    Assert::IsTrue(GetTempFileNameW(directory, L"lpm", 0, path) != 0);
+    struct FileCleanup {
+      const wchar_t* path;
+      ~FileCleanup() { DeleteFileW(path); }
+    } file_cleanup{path};
+
+    AppSettings settings;
+    settings.window_width = 900;
+    settings.window_height = 650;
+    for (int restart = 0; restart < 5; ++restart) {
+      struct WindowCleanup {
+        HWND hwnd;
+        ~WindowCleanup() { if (hwnd) DestroyWindow(hwnd); }
+      } window{CreateWindowExW(0, L"Static", L"", WS_OVERLAPPEDWINDOW,
+                               20, 20, settings.window_width, settings.window_height,
+                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr)};
+      Assert::IsNotNull(window.hwnd);
+      RECT client{};
+      Assert::IsTrue(GetClientRect(window.hwnd, &client) != FALSE);
+      Assert::IsTrue(client.right < settings.window_width);
+
+      WINDOWPLACEMENT placement{sizeof(placement)};
+      Assert::IsTrue(GetWindowPlacement(window.hwnd, &placement) != FALSE);
+      if (restart == 3) placement.showCmd = SW_SHOWMAXIMIZED;
+      if (restart == 4) placement.showCmd = SW_SHOWMINIMIZED;
+      settings.UpdateWindowPlacement(placement);
+      Assert::IsTrue(settings.SaveSettingsTo(path));
+      settings = AppSettings::LoadFrom(path, L"");
+      Assert::AreEqual(900, settings.window_width);
+      Assert::AreEqual(650, settings.window_height);
+      Assert::AreEqual(restart >= 3, settings.is_maximized);
+    }
+  }
+
   TEST_METHOD(SettingsSaveWithTheme_CanRetryAfterFileIsUnlocked) {
     wchar_t directory[MAX_PATH]{};
     wchar_t path[MAX_PATH]{};

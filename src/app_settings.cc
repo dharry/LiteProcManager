@@ -498,6 +498,18 @@ AppSettings AppSettings::LoadFrom(const std::wstring& settings_path, const std::
   return settings;
 }
 
+void AppSettings::UpdateWindowPlacement(const WINDOWPLACEMENT& placement) {
+  const RECT& normal = placement.rcNormalPosition;
+  if (normal.right > normal.left && normal.bottom > normal.top) {
+    window_width = normal.right - normal.left;
+    window_height = normal.bottom - normal.top;
+  }
+  // A minimized window does not report its previous show state.
+  if (placement.showCmd != SW_SHOWMINIMIZED) {
+    is_maximized = placement.showCmd == SW_SHOWMAXIMIZED;
+  }
+}
+
 bool AppSettings::SaveSettings(std::optional<AppTheme> theme_override) const {
   return SaveSettingsTo(GetSettingsJsonPath(), theme_override);
 }

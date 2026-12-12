@@ -58,6 +58,7 @@ class AppSettings {
   bool always_on_top{false};
   bool minimize_to_tray{true};
   bool auto_start{false};
+  // Outer dimensions of the window in its restored state.
   int window_width{1150};
   int window_height{700};
   bool is_maximized{false};
@@ -72,6 +73,7 @@ class AppSettings {
   std::optional<ProcessSnapshotOptions> GetProcessSnapshotOptions(
       bool process_list_visible) const;
   static AppSettings LoadFrom(const std::wstring& settings_path, const std::wstring& rules_path);
+  void UpdateWindowPlacement(const WINDOWPLACEMENT& placement);
   bool SaveSettings(std::optional<AppTheme> theme_override = std::nullopt) const;
   bool SaveMonitorRules() const;
   bool MonitorRulesLoadFailed() const { return monitor_rules_load_failed_; }

@@ -668,6 +668,7 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   int y = CW_USEDEFAULT;
   int w = settings_.window_width;
   int h = settings_.window_height;
+  const bool show_maximized = settings_.is_maximized;
 
   hwnd_ = CreateWindowExW(
       settings_.always_on_top ? WS_EX_TOPMOST : 0,
@@ -691,7 +692,7 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   StartServiceRefreshWorker();
   StartPerformanceWorker();
 
-  ShowWindow(hwnd_, settings_.is_maximized ? SW_MAXIMIZE : cmd_show);
+  ShowWindow(hwnd_, show_maximized ? SW_MAXIMIZE : cmd_show);
   UpdateWindow(hwnd_);
 
   if (settings_.MonitorRulesLoadFailed()) {
@@ -1555,6 +1556,10 @@ void MainWindow::FlushPendingFilterSettingsSave() {
 
 bool MainWindow::SaveSettingsPreservingPendingTheme() {
   KillTimer(hwnd_, IDT_FILTER_SAVE_TIMER);
+  WINDOWPLACEMENT placement{sizeof(placement)};
+  if (GetWindowPlacement(hwnd_, &placement)) {
+    settings_.UpdateWindowPlacement(placement);
+  }
   const bool saved = settings_.SaveSettings(pending_theme_change_);
   settings_save_pending_ = !saved;
   return saved;
@@ -3847,10 +3852,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
         return 0;
       }
 
-      settings_.window_width = w;
-      settings_.window_height = h;
       settings_.is_maximized = (wparam == SIZE_MAXIMIZED);
-
       ResizeChildren(w, h);
       return 0;
     }
