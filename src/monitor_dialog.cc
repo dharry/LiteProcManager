@@ -147,7 +147,9 @@ LRESULT CALLBACK RuleEditDialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         }
       }
       SendMessageW(ctx->hwnd_col, CB_SETCURSEL, col_idx, 0);
-      SendMessageW(ctx->hwnd_col, CB_SETDROPPEDWIDTH, 192, 0);
+      const UINT rule_dpi = GetDpiForWindow(hwnd);
+      const int dropped_w = MulDiv(192, rule_dpi > 0 ? static_cast<int>(rule_dpi) : 96, 96);
+      SendMessageW(ctx->hwnd_col, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(dropped_w), 0);
 
       double init_val = 80.0;
       ComparisonOperator init_op = ComparisonOperator::kGreaterThanOrEqual;
@@ -441,14 +443,18 @@ void MonitorDialog::InitializeDialog(HWND hwnd) {
     SetWindowTheme(header, is_dark ? L"DarkMode_ItemsView" : L"Explorer", nullptr);
   }
 
+  const UINT dlg_dpi = GetDpiForWindow(dlg_hwnd_);
+  const int dpi = dlg_dpi > 0 ? static_cast<int>(dlg_dpi) : 96;
+  const auto scale = [dpi](int px) { return MulDiv(px, dpi, 96); };
+
   LVCOLUMNW lvc = {0};
   lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
 
-  lvc.cx = 60; lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColStatus)); ListView_InsertColumn(listview_hwnd_, 0, &lvc);
-  lvc.cx = 120; lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColRuleName)); ListView_InsertColumn(listview_hwnd_, 1, &lvc);
-  lvc.cx = 60; lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColLevel)); ListView_InsertColumn(listview_hwnd_, 2, &lvc);
-  lvc.cx = 110; lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColTarget)); ListView_InsertColumn(listview_hwnd_, 3, &lvc);
-  lvc.cx = 140; lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColCondition)); ListView_InsertColumn(listview_hwnd_, 4, &lvc);
+  lvc.cx = scale(60); lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColStatus)); ListView_InsertColumn(listview_hwnd_, 0, &lvc);
+  lvc.cx = scale(120); lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColRuleName)); ListView_InsertColumn(listview_hwnd_, 1, &lvc);
+  lvc.cx = scale(60); lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColLevel)); ListView_InsertColumn(listview_hwnd_, 2, &lvc);
+  lvc.cx = scale(110); lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColTarget)); ListView_InsertColumn(listview_hwnd_, 3, &lvc);
+  lvc.cx = scale(140); lvc.pszText = const_cast<wchar_t*>(LanguageManager::GetString(StringId::kColCondition)); ListView_InsertColumn(listview_hwnd_, 4, &lvc);
 
   ThemeManager::ApplyListViewHeaderTheme(listview_hwnd_, theme_);
 

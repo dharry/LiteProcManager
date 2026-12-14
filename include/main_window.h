@@ -126,6 +126,7 @@ class MainWindow {
   void RestartAsAdministrator();
   static bool IsCurrentProcessElevated();
   void UpdateLanguageAndUI();
+  void ReloadDpiScaledIcons();
   void AddSelectedProcessToMonitor();
   void CopySelectedInfo(ProcessColumnId col_id);
   void CopySelectedAsJson();

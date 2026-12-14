@@ -35,6 +35,8 @@ class IconHelper {
   ~IconHelper();
 
   void Initialize(int icon_size = 16);
+  void Reinitialize(int icon_size);
+  int GetIconSize() const { return icon_size_; }
   HIMAGELIST GetImageList() const { return image_list_; }
 
   int GetIconIndex(const std::wstring& file_path);
@@ -64,6 +66,7 @@ class IconHelper {
   HIMAGELIST image_list_{nullptr};
   HICON default_icon_{nullptr};
   int default_icon_index_{0};
+  int icon_size_{16};
   size_t cache_capacity_{512};
   std::list<std::wstring> lru_paths_;
   std::unordered_map<std::wstring, IconCacheEntry> icon_cache_;

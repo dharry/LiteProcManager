@@ -228,6 +228,13 @@ LRESULT CALLBACK HeaderSubclassProc(
 
       SetBkMode(mem_dc, TRANSPARENT);
 
+      const UINT header_dpi = GetDpiForWindow(hwnd);
+      const int dpi = header_dpi > 0 ? static_cast<int>(header_dpi) : 96;
+      const int divider_inset = MulDiv(3, dpi, 96);
+      const int pad_x = MulDiv(8, dpi, 96);
+      const int arrow_w = MulDiv(14, dpi, 96);
+      const int arrow_right_inset = MulDiv(4, dpi, 96);
+
       int count = Header_GetItemCount(hwnd);
       for (int i = 0; i < count; ++i) {
         RECT item_rc;
@@ -243,8 +250,8 @@ LRESULT CALLBACK HeaderSubclassProc(
         // Vertical divider line on right side of column
         HPEN pen = CreatePen(PS_SOLID, 1, border_color);
         HPEN old_pen = static_cast<HPEN>(SelectObject(mem_dc, pen));
-        MoveToEx(mem_dc, item_rc.right - 1, item_rc.top + 3, nullptr);
-        LineTo(mem_dc, item_rc.right - 1, item_rc.bottom - 3);
+        MoveToEx(mem_dc, item_rc.right - 1, item_rc.top + divider_inset, nullptr);
+        LineTo(mem_dc, item_rc.right - 1, item_rc.bottom - divider_inset);
         SelectObject(mem_dc, old_pen);
         DeleteObject(pen);
 
@@ -257,15 +264,15 @@ LRESULT CALLBACK HeaderSubclassProc(
         Header_GetItem(hwnd, i, &hdi);
 
         RECT text_rc = item_rc;
-        text_rc.left += 8;
-        text_rc.right -= 8;
+        text_rc.left += pad_x;
+        text_rc.right -= pad_x;
 
         // Draw Sort Indicator Arrow if active
         if (data && data->sort_col == i) {
-          text_rc.right -= 14;
+          text_rc.right -= arrow_w;
           RECT arrow_rc = item_rc;
           arrow_rc.left = text_rc.right;
-          arrow_rc.right = item_rc.right - 4;
+          arrow_rc.right = item_rc.right - arrow_right_inset;
           SetTextColor(mem_dc, arrow_color);
           DrawTextW(mem_dc, data->sort_asc ? L"▲" : L"▼", -1, &arrow_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }

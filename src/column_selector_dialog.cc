@@ -65,7 +65,14 @@ INT_PTR CALLBACK ColumnSelectorDialog::DialogProc(HWND hwnd, UINT msg, WPARAM wp
 
     LVCOLUMNW lvc = {0};
     lvc.mask = LVCF_WIDTH;
-    lvc.cx = 280;
+    const UINT dlg_dpi = GetDpiForWindow(hwnd);
+    const int dpi = dlg_dpi > 0 ? static_cast<int>(dlg_dpi) : 96;
+    RECT list_rc{};
+    GetClientRect(self->listbox_hwnd_, &list_rc);
+    const int vscroll_w = GetSystemMetricsForDpi(SM_CXVSCROLL, static_cast<UINT>(dpi));
+    lvc.cx = (list_rc.right > vscroll_w + MulDiv(40, dpi, 96))
+                 ? (list_rc.right - vscroll_w)
+                 : MulDiv(280, dpi, 96);
     ListView_InsertColumn(self->listbox_hwnd_, 0, &lvc);
 
     bool is_dark = (self->theme_ == AppTheme::kDark);

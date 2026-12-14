@@ -250,10 +250,17 @@ void OptionsDialog::InitializeDialog(HWND hwnd) {
   ListView_SetBkColor(list_excluded_, palette.control_background);
   ListView_SetTextBkColor(list_excluded_, palette.control_background);
   ListView_SetTextColor(list_excluded_, palette.text_primary);
+  const UINT dlg_dpi = GetDpiForWindow(hwnd);
+  const int dpi = dlg_dpi > 0 ? static_cast<int>(dlg_dpi) : 96;
+  RECT excl_rc{};
+  GetClientRect(list_excluded_, &excl_rc);
+  const int vscroll_w = GetSystemMetricsForDpi(SM_CXVSCROLL, static_cast<UINT>(dpi));
   LVCOLUMNW lvc = {0};
   lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
   lvc.iSubItem = 0;
-  lvc.cx = 260;
+  lvc.cx = (excl_rc.right > vscroll_w + MulDiv(40, dpi, 96))
+               ? (excl_rc.right - vscroll_w)
+               : MulDiv(260, dpi, 96);
   std::wstring col_hdr = LanguageManager::GetString(StringId::kMatchTargetProcessName);
   lvc.pszText = const_cast<LPWSTR>(col_hdr.c_str());
   ListView_InsertColumn(list_excluded_, 0, &lvc);
@@ -287,9 +294,13 @@ void OptionsDialog::OnChangeListFont() {
   CHOOSEFONTW cf = {sizeof(CHOOSEFONTW)};
   LOGFONTW lf = {0};
 
-  HDC hdc = GetDC(dlg_hwnd_);
-  int log_y = GetDeviceCaps(hdc, LOGPIXELSY);
-  ReleaseDC(dlg_hwnd_, hdc);
+  UINT win_dpi = GetDpiForWindow(dlg_hwnd_);
+  int log_y = static_cast<int>(win_dpi);
+  if (log_y <= 0) {
+    HDC hdc = GetDC(dlg_hwnd_);
+    log_y = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+    if (hdc) ReleaseDC(dlg_hwnd_, hdc);
+  }
 
   lf.lfHeight = -MulDiv(settings_.list_font_size > 0 ? settings_.list_font_size : 9, log_y, 72);
   lf.lfWeight = FW_NORMAL;
@@ -314,9 +325,13 @@ void OptionsDialog::OnChangeUiFont() {
   CHOOSEFONTW cf = {sizeof(CHOOSEFONTW)};
   LOGFONTW lf = {0};
 
-  HDC hdc = GetDC(dlg_hwnd_);
-  int log_y = GetDeviceCaps(hdc, LOGPIXELSY);
-  ReleaseDC(dlg_hwnd_, hdc);
+  UINT win_dpi = GetDpiForWindow(dlg_hwnd_);
+  int log_y = static_cast<int>(win_dpi);
+  if (log_y <= 0) {
+    HDC hdc = GetDC(dlg_hwnd_);
+    log_y = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+    if (hdc) ReleaseDC(dlg_hwnd_, hdc);
+  }
 
   lf.lfHeight = -MulDiv(settings_.ui_font_size > 0 ? settings_.ui_font_size : 9, log_y, 72);
   lf.lfWeight = FW_NORMAL;

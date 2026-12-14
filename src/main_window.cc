@@ -589,18 +589,6 @@ MainWindow::MainWindow() : settings_(AppSettings::Load()) {
   is_elevated_ = IsCurrentProcessElevated();
   search_active_brush_ = CreateSolidBrush(RGB(253, 253, 223));  // #FDFDDF
 
-  // Create colorful toolbar icons
-  hicon_tree_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kTree, 16);
-  hicon_list_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kList, 16);
-  hicon_columns_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kColumns, 16);
-  hicon_shield_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kShield, 16);
-  hicon_topmost_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kTopmost, 16);
-  hicon_topmost_off_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kTopmostOff, 16);
-  hicon_options_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kSettings, 16);
-  hicon_monitor_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kMonitor, 16);
-  hicon_refresh_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kRefresh, 16);
-  hicon_endtask_ = IconHelper::CreateToolbarIcon(ToolbarIconType::kEndTask, 16);
-
   monitor_service_.SetRules(settings_.monitor_rules);
 }
 
@@ -662,8 +650,6 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
     return false;
   }
 
-  icon_helper_.Initialize(16);
-
   int x = CW_USEDEFAULT;
   int y = CW_USEDEFAULT;
   int w = settings_.window_width;
@@ -681,6 +667,7 @@ bool MainWindow::Create(HINSTANCE instance, int cmd_show) {
   if (!hwnd_) return false;
   dpi_ = GetDpiForWindow(hwnd_);
   if (dpi_ == 0) dpi_ = 96;
+  ReloadDpiScaledIcons();
 
   HICON big_icon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR | LR_SHARED));
   HICON sm_icon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR | LR_SHARED));
@@ -1124,7 +1111,7 @@ void MainWindow::RebuildListViewColumns() {
 
     LVCOLUMNW lvc = {0};
     lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT | LVCF_SUBITEM;
-    lvc.cx = col.default_width;
+    lvc.cx = Scale(col.default_width);
     lvc.pszText = const_cast<wchar_t*>(col.header_text.c_str());
     lvc.fmt = (col.alignment == ColumnAlignment::kRight) ? LVCFMT_RIGHT : LVCFMT_LEFT;
     lvc.iSubItem = col_index;
@@ -2942,8 +2929,57 @@ void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested_rect) {
                  suggested_rect->bottom - suggested_rect->top,
                  SWP_NOZORDER | SWP_NOACTIVATE);
   }
+  ReloadDpiScaledIcons();
   // Recreates the fonts for the new DPI and lays the rows out again.
   UpdateLanguageAndUI();
+}
+
+void MainWindow::ReloadDpiScaledIcons() {
+  const int sm_icon_px =
+      std::max(16, GetSystemMetricsForDpi(SM_CXSMICON, dpi_));
+
+  auto replace_icon = [](HICON& slot, ToolbarIconType type, int size) {
+    HICON next = IconHelper::CreateToolbarIcon(type, size);
+    if (slot) DestroyIcon(slot);
+    slot = next;
+  };
+
+  replace_icon(hicon_tree_, ToolbarIconType::kTree, sm_icon_px);
+  replace_icon(hicon_list_, ToolbarIconType::kList, sm_icon_px);
+  replace_icon(hicon_columns_, ToolbarIconType::kColumns, sm_icon_px);
+  replace_icon(hicon_shield_, ToolbarIconType::kShield, sm_icon_px);
+  replace_icon(hicon_topmost_, ToolbarIconType::kTopmost, sm_icon_px);
+  replace_icon(hicon_topmost_off_, ToolbarIconType::kTopmostOff, sm_icon_px);
+  replace_icon(hicon_options_, ToolbarIconType::kSettings, sm_icon_px);
+  replace_icon(hicon_monitor_, ToolbarIconType::kMonitor, sm_icon_px);
+  replace_icon(hicon_refresh_, ToolbarIconType::kRefresh, sm_icon_px);
+  replace_icon(hicon_endtask_, ToolbarIconType::kEndTask, sm_icon_px);
+
+  auto bind_btn_icon = [](HWND btn, HICON icon) {
+    if (btn && icon) {
+      SendMessageW(btn, BM_SETIMAGE, IMAGE_ICON, reinterpret_cast<LPARAM>(icon));
+    }
+  };
+  bind_btn_icon(btn_tree_,
+                settings_.display_mode == ViewDisplayMode::kProcessTree
+                    ? hicon_list_
+                    : hicon_tree_);
+  bind_btn_icon(btn_columns_, hicon_columns_);
+  bind_btn_icon(btn_restart_admin_, hicon_shield_);
+  bind_btn_icon(btn_topmost_,
+                settings_.always_on_top ? hicon_topmost_ : hicon_topmost_off_);
+  bind_btn_icon(btn_options_, hicon_options_);
+  bind_btn_icon(btn_monitor_, hicon_monitor_);
+  bind_btn_icon(btn_refresh_, hicon_refresh_);
+  bind_btn_icon(btn_endtask_, hicon_endtask_);
+
+  icon_helper_.Reinitialize(sm_icon_px);
+  if (listview_hwnd_) {
+    ListView_SetImageList(listview_hwnd_, icon_helper_.GetImageList(), LVSIL_SMALL);
+  }
+  if (treeview_hwnd_) {
+    TreeView_SetImageList(treeview_hwnd_, icon_helper_.GetImageList(), TVSIL_NORMAL);
+  }
 }
 
 void MainWindow::ResizeChildren(int width, int height) {
@@ -3244,7 +3280,7 @@ void MainWindow::RebuildServiceListViewColumns() {
   for (int i = 0; i < static_cast<int>(std::size(defs)); ++i) {
     LVCOLUMNW lvc = {0};
     lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT | LVCF_SUBITEM;
-    lvc.cx = defs[i].width;
+    lvc.cx = Scale(defs[i].width);
     std::wstring title = LanguageManager::GetString(defs[i].title_id);
     lvc.pszText = const_cast<LPWSTR>(title.c_str());
     lvc.fmt = defs[i].fmt;

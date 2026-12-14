@@ -20,17 +20,54 @@ namespace lite_proc_manager {
 
 namespace {
 
-constexpr int kSidebarWidth = 220;
-constexpr int kSidebarPadding = 6;
-constexpr int kCardHeight = 58;
-constexpr int kCardGap = 2;
-constexpr int kPanePaddingX = 20;
-constexpr int kPanePaddingY = 14;
-constexpr int kCoreGridGap = 6;
-constexpr int kWheelScrollStep = 36;
+constexpr int kBaseSidebarWidth = 240;
+constexpr int kBaseSidebarPadding = 6;
+constexpr int kBaseCardHeight = 58;
+constexpr int kBaseCardGap = 2;
+constexpr int kBasePanePaddingX = 20;
+constexpr int kBasePanePaddingY = 14;
+constexpr int kBaseCoreGridGap = 6;
+constexpr int kBaseWheelScrollStep = 36;
 
 constexpr UINT kMenuIdGraphLogical = 1;
 constexpr UINT kMenuIdGraphOverall = 2;
+
+int ScaleForDpi(int px_at_96, UINT dpi) {
+  const UINT safe_dpi = (dpi > 0) ? dpi : 96u;
+  return MulDiv(px_at_96, static_cast<int>(safe_dpi), 96);
+}
+
+int MeasureFontLineHeight(HDC hdc, HFONT font, int fallback_px) {
+  if (!hdc || !font) return fallback_px;
+  HGDIOBJ old_obj = SelectObject(hdc, font);
+  TEXTMETRICW tm{};
+  int height = fallback_px;
+  if (GetTextMetricsW(hdc, &tm) && tm.tmHeight > 0) {
+    height = tm.tmHeight + tm.tmExternalLeading;
+  }
+  if (old_obj) {
+    SelectObject(hdc, old_obj);
+  }
+  return height;
+}
+
+int ComputeKpiGridHeight(int item_count, int cols, int label_font_h,
+                         int value_font_h, UINT dpi) {
+  if (item_count <= 0) return 0;
+  const int safe_cols = std::max(1, cols);
+  const int rows = (item_count + safe_cols - 1) / safe_cols;
+  const int row_gap = ScaleForDpi(8, dpi);
+  const int label_gap = ScaleForDpi(2, dpi);
+  const int row_h = std::max(ScaleForDpi(12, dpi), label_font_h) + label_gap +
+                    std::max(ScaleForDpi(18, dpi), value_font_h);
+  return rows * row_h + (rows - 1) * row_gap;
+}
+
+int ComputeAttributeListHeight(int item_count, int font_h, UINT dpi) {
+  if (item_count <= 0) return 0;
+  const int row_h = std::max(ScaleForDpi(18, dpi), font_h + ScaleForDpi(4, dpi));
+  return item_count * row_h;
+}
 
 class ScopedSaveDc {
  public:
@@ -164,7 +201,8 @@ void DrawSolidLine(HDC hdc, int x1, int y1, int x2, int y2, COLORREF color) {
 }
 
 void DrawKpiGrid(HDC hdc, const RECT& area, int cols, HFONT label_font,
-                 HFONT value_font, COLORREF label_color, COLORREF value_color,
+                 HFONT value_font, int label_font_h, int value_font_h,
+                 UINT dpi, COLORREF label_color, COLORREF value_color,
                  const std::vector<KpiItem>& items) {
   if (items.empty()) return;
   const int area_w = static_cast<int>(area.right - area.left);
@@ -175,38 +213,48 @@ void DrawKpiGrid(HDC hdc, const RECT& area, int cols, HFONT label_font,
   const int count = static_cast<int>(items.size());
   const int rows = (count + safe_cols - 1) / safe_cols;
 
-  constexpr int kColGap = 16;
-  constexpr int kRowGap = 8;
-  const int cell_w = std::max(1, (area_w - (safe_cols - 1) * kColGap) / safe_cols);
-  const int cell_h = std::max(1, (area_h - (rows - 1) * kRowGap) / rows);
-  const int label_h = std::min(18, std::max(12, cell_h * 38 / 100));
+  const int col_gap = ScaleForDpi(16, dpi);
+  const int row_gap = ScaleForDpi(8, dpi);
+  const int label_gap = ScaleForDpi(2, dpi);
+  const int cell_w = std::max(1, (area_w - (safe_cols - 1) * col_gap) / safe_cols);
+  const int cell_h = std::max(1, (area_h - (rows - 1) * row_gap) / rows);
+  const int ideal_label_h = std::max(ScaleForDpi(12, dpi), label_font_h);
+  const int ideal_value_h = std::max(ScaleForDpi(18, dpi), value_font_h);
+  const int label_h =
+      (cell_h >= ideal_label_h + label_gap + ideal_value_h)
+          ? ideal_label_h
+          : std::min(ideal_label_h, std::max(1, cell_h * 38 / 100));
+  const int bar_w = std::max(2, ScaleForDpi(3, dpi));
+  const int bar_offset = ScaleForDpi(9, dpi);
 
   for (int i = 0; i < count; ++i) {
     const int r = i / safe_cols;
     const int c = i % safe_cols;
-    const int cell_x = static_cast<int>(area.left) + c * (cell_w + kColGap);
-    const int cell_y = static_cast<int>(area.top) + r * (cell_h + kRowGap);
+    const int cell_x = static_cast<int>(area.left) + c * (cell_w + col_gap);
+    const int cell_y = static_cast<int>(area.top) + r * (cell_h + row_gap);
     const auto& item = items[static_cast<size_t>(i)];
 
     int text_x = cell_x;
     if (item.show_bar) {
-      const int bar_top = cell_y + 2;
+      const int bar_top = cell_y + ScaleForDpi(2, dpi);
       const int bar_bottom =
-          std::min(cell_y + cell_h - 4, cell_y + label_h + 22);
+          std::min(cell_y + cell_h - ScaleForDpi(2, dpi),
+                   cell_y + label_h + label_gap + ideal_value_h);
       if (bar_bottom > bar_top) {
         ScopedBrush bar_brush(item.bar_color);
         if (item.bar_dashed) {
-          const int seg_h = std::max(3, (bar_bottom - bar_top) / 5);
+          const int seg_h =
+              std::max(ScaleForDpi(3, dpi), (bar_bottom - bar_top) / 5);
           for (int y = bar_top; y < bar_bottom; y += seg_h * 2) {
-            RECT seg_rc{cell_x, y, cell_x + 3, std::min(bar_bottom, y + seg_h)};
+            RECT seg_rc{cell_x, y, cell_x + bar_w, std::min(bar_bottom, y + seg_h)};
             FillRect(hdc, &seg_rc, bar_brush.Get());
           }
         } else {
-          RECT bar_rc{cell_x, bar_top, cell_x + 3, bar_bottom};
+          RECT bar_rc{cell_x, bar_top, cell_x + bar_w, bar_bottom};
           FillRect(hdc, &bar_rc, bar_brush.Get());
         }
       }
-      text_x += 9;
+      text_x += bar_offset;
     }
 
     const int text_right = cell_x + cell_w;
@@ -221,7 +269,9 @@ void DrawKpiGrid(HDC hdc, const RECT& area, int cols, HFONT label_font,
                     DT_NOPREFIX);
     }
 
-    RECT value_rc{text_x, cell_y + label_h, text_right, cell_y + cell_h};
+    const int value_top =
+        std::min(cell_y + cell_h, cell_y + label_h + label_gap);
+    RECT value_rc{text_x, value_top, text_right, cell_y + cell_h};
     if (value_rc.bottom > value_rc.top) {
       ScopedSelectObject sel_value(hdc, value_font);
       SetTextColor(hdc, value_color);
@@ -232,17 +282,23 @@ void DrawKpiGrid(HDC hdc, const RECT& area, int cols, HFONT label_font,
   }
 }
 
-void DrawAttributeList(HDC hdc, const RECT& area, HFONT font,
-                       COLORREF key_color, COLORREF value_color,
+void DrawAttributeList(HDC hdc, const RECT& area, HFONT font, int font_h,
+                       UINT dpi, COLORREF key_color, COLORREF value_color,
                        const std::vector<AttrItem>& items) {
   if (items.empty()) return;
   const int area_w = static_cast<int>(area.right - area.left);
   const int area_h = static_cast<int>(area.bottom - area.top);
-  if (area_w <= 20 || area_h <= 12) return;
+  if (area_w <= ScaleForDpi(20, dpi) || area_h <= ScaleForDpi(12, dpi)) return;
 
   const int count = static_cast<int>(items.size());
-  const int row_h = std::min(22, std::max(14, area_h / count));
-  const int key_w = std::min(165, std::max(80, area_w * 48 / 100));
+  const int ideal_row_h =
+      std::max(ScaleForDpi(18, dpi), font_h + ScaleForDpi(4, dpi));
+  const int min_row_h = std::max(ScaleForDpi(14, dpi), font_h);
+  const int row_h = std::min(ideal_row_h, std::max(min_row_h, area_h / count));
+  const int key_w =
+      std::min(ScaleForDpi(165, dpi),
+               std::max(ScaleForDpi(80, dpi), area_w * 48 / 100));
+  const int val_gap = ScaleForDpi(8, dpi);
 
   ScopedSelectObject sel_font(hdc, font);
   for (int i = 0; i < count; ++i) {
@@ -256,7 +312,7 @@ void DrawAttributeList(HDC hdc, const RECT& area, HFONT font,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
                   DT_NOPREFIX);
 
-    const int val_left = area.left + key_w + 8;
+    const int val_left = area.left + key_w + val_gap;
     if (area.right > val_left) {
       RECT val_rc{val_left, y, area.right, y + row_h};
       SetTextColor(hdc, value_color);
@@ -367,9 +423,15 @@ void PerformanceView::SetFonts(HFONT ui_font,
 
   ui_font_name_ = resolved_name;
   base_font_height_ = resolved_height;
+  dpi_ = QueryCurrentDpi();
 
   DeleteFonts();
   EnsureFonts();
+  if (hwnd_) {
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    ClampSidebarScroll(static_cast<int>(rc.bottom - rc.top));
+  }
   InvalidateView();
 }
 
@@ -395,6 +457,7 @@ LRESULT CALLBACK PerformanceView::WindowProc(HWND hwnd, UINT msg, WPARAM wparam,
     if (self) {
       self->hwnd_ = hwnd;
       SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+      self->dpi_ = self->QueryCurrentDpi();
       self->EnsureFonts();
     }
     return 0;
@@ -495,9 +558,9 @@ LRESULT PerformanceView::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam,
       if (max_scroll > 0) {
         POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
         ScreenToClient(hwnd, &pt);
-        if (pt.x >= 0 && pt.x < kSidebarWidth) {
+        if (pt.x >= 0 && pt.x < SidebarWidth()) {
           const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
-          const int step = MulDiv(delta, kWheelScrollStep, WHEEL_DELTA);
+          const int step = MulDiv(delta, WheelScrollStep(), WHEEL_DELTA);
           const int next_scroll =
               std::clamp(sidebar_scroll_y_ - step, 0, max_scroll);
           if (next_scroll != sidebar_scroll_y_) {
@@ -514,22 +577,38 @@ LRESULT PerformanceView::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;
       }
 
+      const int sidebar_w = SidebarWidth();
       POINT screen_pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
       if (screen_pt.x == -1 && screen_pt.y == -1) {
         RECT rc{};
         GetClientRect(hwnd, &rc);
-        POINT pt{std::min<LONG>(rc.right, kSidebarWidth + 40), 40};
+        POINT pt{std::min<LONG>(rc.right, sidebar_w + ScaleDpi(40)),
+                 ScaleDpi(40)};
         ClientToScreen(hwnd, &pt);
         screen_pt = pt;
       } else {
         POINT client_pt = screen_pt;
         ScreenToClient(hwnd, &client_pt);
-        if (client_pt.x < kSidebarWidth) {
+        if (client_pt.x < sidebar_w) {
           return 0;
         }
       }
 
       ShowCpuContextMenu(screen_pt);
+      return 0;
+    }
+
+    case WM_DPICHANGED_AFTERPARENT: {
+      const UINT new_dpi = QueryCurrentDpi();
+      if (new_dpi != dpi_) {
+        dpi_ = new_dpi;
+        DeleteFonts();
+        EnsureFonts();
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        ClampSidebarScroll(static_cast<int>(rc.bottom - rc.top));
+        InvalidateView();
+      }
       return 0;
     }
 
@@ -542,25 +621,65 @@ LRESULT PerformanceView::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam,
   return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
 
-void PerformanceView::EnsureFonts() {
-  if (title_font_ && kpi_font_ && normal_font_ && small_font_) {
-    return;
+UINT PerformanceView::QueryCurrentDpi() const {
+  if (hwnd_ && IsWindow(hwnd_)) {
+    const UINT window_dpi = GetDpiForWindow(hwnd_);
+    if (window_dpi > 0) {
+      return window_dpi;
+    }
   }
-
   HDC screen_dc = GetDC(nullptr);
   const int log_y = screen_dc ? GetDeviceCaps(screen_dc, LOGPIXELSY) : 96;
   if (screen_dc) {
     ReleaseDC(nullptr, screen_dc);
   }
+  return (log_y > 0) ? static_cast<UINT>(log_y) : 96u;
+}
 
+int PerformanceView::ScaleDpi(int px_at_96) const {
+  return ScaleForDpi(px_at_96, dpi_);
+}
+
+int PerformanceView::SidebarWidth() const {
+  return ScaleDpi(kBaseSidebarWidth);
+}
+
+int PerformanceView::SidebarPadding() const {
+  return ScaleDpi(kBaseSidebarPadding);
+}
+
+int PerformanceView::CardHeight() const {
+  return std::max(ScaleDpi(kBaseCardHeight),
+                  normal_font_height_ + small_font_height_ + ScaleDpi(20));
+}
+
+int PerformanceView::CardGap() const {
+  return ScaleDpi(kBaseCardGap);
+}
+
+int PerformanceView::WheelScrollStep() const {
+  return ScaleDpi(kBaseWheelScrollStep);
+}
+
+void PerformanceView::EnsureFonts() {
+  const UINT current_dpi = QueryCurrentDpi();
+  if (current_dpi != dpi_) {
+    dpi_ = current_dpi;
+    DeleteFonts();
+  }
+  if (title_font_ && kpi_font_ && normal_font_ && small_font_) {
+    return;
+  }
+
+  const int log_y = static_cast<int>(dpi_);
   const wchar_t* face =
       ui_font_name_.empty() ? L"Yu Gothic UI" : ui_font_name_.c_str();
 
   if (!title_font_) {
-    title_font_ = ThemeManager::CreateAppFont(face, 18, false);
+    title_font_ = ThemeManager::CreateAppFont(face, 18, false, dpi_);
   }
   if (!kpi_font_) {
-    kpi_font_ = ThemeManager::CreateAppFont(face, 15, false);
+    kpi_font_ = ThemeManager::CreateAppFont(face, 15, false, dpi_);
   }
   if (!normal_font_) {
     if (base_font_height_ != 0) {
@@ -569,7 +688,7 @@ void PerformanceView::EnsureFonts() {
           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
     } else {
-      normal_font_ = ThemeManager::CreateAppFont(face, 9, false);
+      normal_font_ = ThemeManager::CreateAppFont(face, 9, false, dpi_);
     }
   }
   if (!small_font_) {
@@ -579,6 +698,24 @@ void PerformanceView::EnsureFonts() {
         small_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+  }
+
+  HDC measure_dc = hwnd_ ? GetDC(hwnd_) : GetDC(nullptr);
+  if (measure_dc) {
+    title_font_height_ =
+        MeasureFontLineHeight(measure_dc, title_font_, ScaleDpi(24));
+    kpi_font_height_ =
+        MeasureFontLineHeight(measure_dc, kpi_font_, ScaleDpi(20));
+    normal_font_height_ =
+        MeasureFontLineHeight(measure_dc, normal_font_, ScaleDpi(16));
+    small_font_height_ =
+        MeasureFontLineHeight(measure_dc, small_font_, ScaleDpi(14));
+    ReleaseDC(hwnd_ ? hwnd_ : nullptr, measure_dc);
+  } else {
+    title_font_height_ = ScaleDpi(24);
+    kpi_font_height_ = ScaleDpi(20);
+    normal_font_height_ = ScaleDpi(16);
+    small_font_height_ = ScaleDpi(14);
   }
 }
 
@@ -624,8 +761,8 @@ int PerformanceView::GetSelectedCardIndex() const {
 
 int PerformanceView::GetMaxSidebarScrollY(int client_height) const {
   const int card_count = GetCardCount();
-  const int content_h = kSidebarPadding * 2 + card_count * kCardHeight +
-                        std::max(0, card_count - 1) * kCardGap;
+  const int content_h = SidebarPadding() * 2 + card_count * CardHeight() +
+                        std::max(0, card_count - 1) * CardGap();
   return std::max(0, content_h - std::max(0, client_height));
 }
 
@@ -635,18 +772,17 @@ void PerformanceView::ClampSidebarScroll(int client_height) {
 }
 
 RECT PerformanceView::GetCardRect(int card_index) const {
-  const int top = kSidebarPadding +
-                  card_index * (kCardHeight + kCardGap) -
-                  sidebar_scroll_y_;
-  return RECT{kSidebarPadding, top, kSidebarWidth - 1 - kSidebarPadding,
-              top + kCardHeight};
+  const int pad = SidebarPadding();
+  const int card_h = CardHeight();
+  const int top = pad + card_index * (card_h + CardGap()) - sidebar_scroll_y_;
+  return RECT{pad, top, SidebarWidth() - 1 - pad, top + card_h};
 }
 
 int PerformanceView::HitTestSidebarCard(POINT client_pt) const {
   if (!hwnd_) return -1;
   RECT rc{};
   GetClientRect(hwnd_, &rc);
-  const int sidebar_right = std::min<int>(kSidebarWidth - 1, rc.right);
+  const int sidebar_right = std::min<int>(SidebarWidth() - 1, rc.right);
   if (client_pt.x < 0 || client_pt.x >= sidebar_right ||
       client_pt.y < 0 || client_pt.y >= rc.bottom) {
     return -1;
@@ -762,7 +898,7 @@ void PerformanceView::Paint(HDC hdc, const RECT& client_rc) {
   const int height = static_cast<int>(client_rc.bottom - client_rc.top);
   if (width <= 0 || height <= 0) return;
 
-  const int sidebar_w = std::min(kSidebarWidth, width);
+  const int sidebar_w = std::min(SidebarWidth(), width);
   const RECT sidebar_rc{0, 0, sidebar_w, height};
   PaintSidebar(hdc, sidebar_rc);
 
@@ -812,8 +948,10 @@ void PerformanceView::PaintSidebarCard(HDC hdc, const RECT& card_rc,
     ScopedBrush sel_brush(palette.selected_item);
     FillRect(hdc, &card_rc, sel_brush.Get());
 
-    RECT accent_rc{card_rc.left, card_rc.top + 6, card_rc.left + 3,
-                   card_rc.bottom - 6};
+    const int accent_inset = ScaleDpi(6);
+    const int accent_w = std::max(2, ScaleDpi(3));
+    RECT accent_rc{card_rc.left, card_rc.top + accent_inset,
+                   card_rc.left + accent_w, card_rc.bottom - accent_inset};
     ScopedBrush accent_brush(palette.accent_color);
     FillRect(hdc, &accent_rc, accent_brush.Get());
   } else if (is_hovered) {
@@ -821,13 +959,15 @@ void PerformanceView::PaintSidebarCard(HDC hdc, const RECT& card_rc,
     FillRect(hdc, &card_rc, hover_brush.Get());
   }
 
-  constexpr int kSparkWidth = 54;
-  constexpr int kSparkHeight = 38;
+  const int card_h = static_cast<int>(card_rc.bottom - card_rc.top);
+  const int spark_w = ScaleDpi(54);
+  const int spark_h = std::max(ScaleDpi(24),
+                               std::min(card_h - ScaleDpi(14), ScaleDpi(38)));
+  const int spark_left = card_rc.left + ScaleDpi(8);
   const int spark_top =
-      static_cast<int>(card_rc.top) +
-      (static_cast<int>(card_rc.bottom - card_rc.top) - kSparkHeight) / 2;
-  const RECT spark_rc{card_rc.left + 8, spark_top, card_rc.left + 8 + kSparkWidth,
-                      spark_top + kSparkHeight};
+      static_cast<int>(card_rc.top) + (card_h - spark_h) / 2;
+  const RECT spark_rc{spark_left, spark_top, spark_left + spark_w,
+                      spark_top + spark_h};
 
   std::wstring title;
   std::wstring subtitle;
@@ -911,24 +1051,35 @@ void PerformanceView::PaintSidebarCard(HDC hdc, const RECT& card_rc,
   const COLORREF sub_color =
       is_selected ? palette.selected_item_text : palette.text_secondary;
 
-  const int text_left = spark_rc.right + 10;
-  const int text_right = card_rc.right - 8;
+  const int text_left = spark_rc.right + ScaleDpi(10);
+  const int text_right = card_rc.right - ScaleDpi(8);
   if (text_right > text_left) {
-    RECT title_rc{text_left, card_rc.top + 8, text_right, card_rc.top + 28};
+    const int text_gap = ScaleDpi(2);
+    const int total_text_h = normal_font_height_ + text_gap + small_font_height_;
+    const int text_top = static_cast<int>(card_rc.top) +
+                         std::max(ScaleDpi(4), (card_h - total_text_h) / 2);
+    const int title_bottom =
+        std::min<int>(card_rc.bottom - ScaleDpi(4),
+                      text_top + normal_font_height_);
+    RECT title_rc{text_left, text_top, text_right, title_bottom};
     {
       ScopedSelectObject sel(hdc, normal_font_);
       SetTextColor(hdc, title_color);
       DrawTextW(hdc, title.c_str(), -1, &title_rc,
-                DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS |
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
                     DT_NOPREFIX);
     }
 
-    RECT sub_rc{text_left, card_rc.top + 30, text_right, card_rc.bottom - 8};
-    {
+    const int sub_top = title_bottom + text_gap;
+    const int sub_bottom =
+        std::min<int>(card_rc.bottom - ScaleDpi(4),
+                      sub_top + small_font_height_);
+    if (sub_bottom > sub_top) {
+      RECT sub_rc{text_left, sub_top, text_right, sub_bottom};
       ScopedSelectObject sel(hdc, small_font_);
       SetTextColor(hdc, sub_color);
       DrawTextW(hdc, subtitle.c_str(), -1, &sub_rc,
-                DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS |
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
                     DT_NOPREFIX);
     }
   }
@@ -943,10 +1094,10 @@ void PerformanceView::PaintDetailPane(HDC hdc, const RECT& detail_rc) {
 
   const int detail_w = static_cast<int>(detail_rc.right - detail_rc.left);
   const int detail_h = static_cast<int>(detail_rc.bottom - detail_rc.top);
-  if (detail_w < 80 || detail_h < 80) return;
+  if (detail_w < ScaleDpi(80) || detail_h < ScaleDpi(80)) return;
 
-  const int pad_x = std::min(kPanePaddingX, detail_w / 10);
-  const int pad_y = std::min(kPanePaddingY, detail_h / 10);
+  const int pad_x = std::min(ScaleDpi(kBasePanePaddingX), detail_w / 10);
+  const int pad_y = std::min(ScaleDpi(kBasePanePaddingY), detail_h / 10);
   const RECT content_rc{detail_rc.left + pad_x, detail_rc.top + pad_y,
                         detail_rc.right - pad_x, detail_rc.bottom - pad_y};
   if (content_rc.right <= content_rc.left ||
@@ -975,21 +1126,25 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
                                         int* out_body_top) const {
   const auto& palette = ThemeManager::GetPalette(theme_);
   const int content_w = static_cast<int>(content_rc.right - content_rc.left);
-  constexpr int kHeaderHeight = 34;
-  constexpr int kSubHeaderHeight = 18;
+  const int header_h = std::max(ScaleDpi(34), title_font_height_ + ScaleDpi(4));
+  const int sub_header_h =
+      std::max(ScaleDpi(18), small_font_height_ + ScaleDpi(2));
+  const int title_pad = ScaleDpi(12);
+  const int scale_pad = ScaleDpi(8);
+  const int row_gap = ScaleDpi(4);
 
-  RECT title_measure{0, 0, content_w / 2, kHeaderHeight};
+  RECT title_measure{0, 0, content_w / 2, header_h};
   {
     ScopedSelectObject sel(hdc, title_font_);
     DrawTextW(hdc, title.c_str(), -1, &title_measure,
               DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
   }
-  const int title_w =
-      std::min(content_w * 45 / 100,
-               static_cast<int>(title_measure.right - title_measure.left) + 12);
+  const int title_w = std::min(
+      content_w * 45 / 100,
+      static_cast<int>(title_measure.right - title_measure.left) + title_pad);
 
   RECT title_rc{content_rc.left, content_rc.top, content_rc.left + title_w,
-                content_rc.top + kHeaderHeight};
+                content_rc.top + header_h};
   {
     ScopedSelectObject sel(hdc, title_font_);
     SetTextColor(hdc, palette.text_primary);
@@ -998,9 +1153,9 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
                   DT_NOPREFIX);
   }
 
-  if (!subtitle.empty() && title_rc.right + 12 < content_rc.right) {
-    RECT sub_rc{title_rc.right + 12, content_rc.top, content_rc.right,
-                content_rc.top + kHeaderHeight};
+  if (!subtitle.empty() && title_rc.right + title_pad < content_rc.right) {
+    RECT sub_rc{title_rc.right + title_pad, content_rc.top, content_rc.right,
+                content_rc.top + header_h};
     ScopedSelectObject sel(hdc, normal_font_);
     SetTextColor(hdc, palette.text_secondary);
     DrawTextW(hdc, subtitle.c_str(), -1, &sub_rc,
@@ -1008,8 +1163,8 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
                   DT_NOPREFIX);
   }
 
-  const int sub_top = content_rc.top + kHeaderHeight + 4;
-  RECT scale_measure{0, 0, content_w / 2, kSubHeaderHeight};
+  const int sub_top = content_rc.top + header_h + row_gap;
+  RECT scale_measure{0, 0, content_w / 2, sub_header_h};
   {
     ScopedSelectObject sel(hdc, small_font_);
     DrawTextW(hdc, scale_label.c_str(), -1, &scale_measure,
@@ -1017,11 +1172,11 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
   }
   const int scale_w = std::min(
       content_w / 2,
-      static_cast<int>(scale_measure.right - scale_measure.left) + 8);
+      static_cast<int>(scale_measure.right - scale_measure.left) + scale_pad);
 
   RECT caption_rc{content_rc.left, sub_top,
-                  std::max(content_rc.left, content_rc.right - scale_w - 8),
-                  sub_top + kSubHeaderHeight};
+                  std::max(content_rc.left, content_rc.right - scale_w - scale_pad),
+                  sub_top + sub_header_h};
   if (caption_rc.right > caption_rc.left) {
     ScopedSelectObject sel(hdc, small_font_);
     SetTextColor(hdc, palette.text_secondary);
@@ -1032,7 +1187,7 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
 
   if (!scale_label.empty()) {
     RECT scale_rc{content_rc.right - scale_w, sub_top, content_rc.right,
-                  sub_top + kSubHeaderHeight};
+                  sub_top + sub_header_h};
     ScopedSelectObject sel(hdc, small_font_);
     SetTextColor(hdc, palette.text_secondary);
     DrawTextW(hdc, scale_label.c_str(), -1, &scale_rc,
@@ -1040,7 +1195,7 @@ void PerformanceView::PaintDetailHeader(HDC hdc, const RECT& content_rc,
   }
 
   if (out_body_top) {
-    *out_body_top = sub_top + kSubHeaderHeight + 4;
+    *out_body_top = sub_top + sub_header_h + row_gap;
   }
 }
 
@@ -1055,17 +1210,25 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
 
   const int content_w = static_cast<int>(content_rc.right - content_rc.left);
   const int avail_h = static_cast<int>(content_rc.bottom - body_top);
-  if (avail_h <= 20) return;
+  if (avail_h <= ScaleDpi(20)) return;
 
-  const int stats_h =
-      (avail_h >= 280) ? 162 : std::max(84, avail_h * 42 / 100);
-  constexpr int kStatsTopGap = 14;
-  const int graph_bottom =
-      std::max(body_top, static_cast<int>(content_rc.bottom) - stats_h - kStatsTopGap);
+  const int stats_top_gap = ScaleDpi(14);
+  const int min_graph_h = ScaleDpi(80);
+  const int kpi_needed_h = ComputeKpiGridHeight(
+      6, 2, small_font_height_, kpi_font_height_, dpi_);
+  const int attr_needed_h =
+      ComputeAttributeListHeight(8, small_font_height_, dpi_);
+  const int ideal_stats_h = std::max(kpi_needed_h, attr_needed_h);
+  const int max_stats_h =
+      std::max(ScaleDpi(84), avail_h - min_graph_h - stats_top_gap);
+  const int stats_h = std::min(ideal_stats_h, max_stats_h);
+  const int graph_bottom = std::max(
+      body_top, static_cast<int>(content_rc.bottom) - stats_h - stats_top_gap);
 
+  const int core_grid_gap = ScaleDpi(kBaseCoreGridGap);
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
-  if (graph_rc.bottom - graph_rc.top > 12 &&
-      graph_rc.right - graph_rc.left > 12) {
+  if (graph_rc.bottom - graph_rc.top > ScaleDpi(12) &&
+      graph_rc.right - graph_rc.left > ScaleDpi(12)) {
     if (cpu_graph_mode_ == CpuGraphMode::kLogicalProcessors &&
         !snapshot_->cpu_core_histories.empty()) {
       const size_t core_count = snapshot_->cpu_core_histories.size();
@@ -1076,17 +1239,17 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
 
       const int total_w = static_cast<int>(graph_rc.right - graph_rc.left);
       const int total_h = static_cast<int>(graph_rc.bottom - graph_rc.top);
-      const int cell_w = (total_w - (cols - 1) * kCoreGridGap) / cols;
-      const int cell_h = (total_h - (rows - 1) * kCoreGridGap) / rows;
+      const int cell_w = (total_w - (cols - 1) * core_grid_gap) / cols;
+      const int cell_h = (total_h - (rows - 1) * core_grid_gap) / rows;
 
       if (cell_w > 4 && cell_h > 4) {
         for (size_t i = 0; i < core_count; ++i) {
           const int r = static_cast<int>(i) / cols;
           const int c = static_cast<int>(i) % cols;
           const int x = static_cast<int>(graph_rc.left) +
-                        c * (cell_w + kCoreGridGap);
+                        c * (cell_w + core_grid_gap);
           const int y = static_cast<int>(graph_rc.top) +
-                        r * (cell_h + kCoreGridGap);
+                        r * (cell_h + core_grid_gap);
           const RECT cell_rc{x, y, x + cell_w, y + cell_h};
           const auto& core_hist = snapshot_->cpu_core_histories[i];
           const auto graph = PerformanceDataService::BuildCpuGraphSeries(
@@ -1105,13 +1268,15 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
     }
   }
 
-  const int stats_top = graph_bottom + kStatsTopGap;
+  const int stats_top = graph_bottom + stats_top_gap;
   if (stats_top >= content_rc.bottom) return;
 
-  constexpr int kStatsGapX = 24;
-  const int kpi_w =
-      (content_w >= 360) ? std::max(120, (content_w - kStatsGapX) * 55 / 100)
-                         : content_w;
+  const int stats_gap_x = ScaleDpi(24);
+  const int narrow_threshold = ScaleDpi(360);
+  const int kpi_w = (content_w >= narrow_threshold)
+                        ? std::max(ScaleDpi(120),
+                                   (content_w - stats_gap_x) * 55 / 100)
+                        : content_w;
   const RECT kpi_rc{content_rc.left, stats_top, content_rc.left + kpi_w,
                     content_rc.bottom};
 
@@ -1133,11 +1298,13 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
       {strings_.uptime,
        PerformanceFormatter::FormatUptime(snapshot_->cpu.uptime_ms)},
   };
-  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, palette.text_secondary,
+  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, small_font_height_,
+              kpi_font_height_, dpi_, palette.text_secondary,
               palette.text_primary, kpis);
 
-  if (content_w >= 360 && kpi_rc.right + kStatsGapX < content_rc.right) {
-    const RECT attr_rc{kpi_rc.right + kStatsGapX, stats_top, content_rc.right,
+  if (content_w >= narrow_threshold &&
+      kpi_rc.right + stats_gap_x < content_rc.right) {
+    const RECT attr_rc{kpi_rc.right + stats_gap_x, stats_top, content_rc.right,
                        content_rc.bottom};
     const std::vector<AttrItem> attrs{
         {strings_.base_speed,
@@ -1164,8 +1331,8 @@ void PerformanceView::PaintCpuDetail(HDC hdc, const RECT& content_rc) {
          PerformanceFormatter::FormatCacheSize(
              snapshot_->cpu_static.l3_cache_bytes, strings_.not_applicable)},
     };
-    DrawAttributeList(hdc, attr_rc, small_font_, palette.text_secondary,
-                      palette.text_primary, attrs);
+    DrawAttributeList(hdc, attr_rc, small_font_, small_font_height_, dpi_,
+                      palette.text_secondary, palette.text_primary, attrs);
   }
 }
 
@@ -1186,23 +1353,34 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
 
   const int content_w = static_cast<int>(content_rc.right - content_rc.left);
   const int avail_h = static_cast<int>(content_rc.bottom - body_top);
-  if (avail_h <= 20) return;
+  if (avail_h <= ScaleDpi(20)) return;
 
-  const int stats_h =
-      (avail_h >= 300) ? 156 : std::max(84, avail_h * 40 / 100);
-  constexpr int kStatsTopGap = 14;
-  constexpr int kCompGapTop = 10;
-  constexpr int kCompLabelH = 18;
-  constexpr int kCompBarH = 24;
-  const int comp_total_h = kCompGapTop + kCompLabelH + kCompBarH;
+  const int stats_top_gap = ScaleDpi(14);
+  const int comp_gap_top = ScaleDpi(10);
+  const int comp_label_h =
+      std::max(ScaleDpi(18), small_font_height_ + ScaleDpi(2));
+  const int comp_bar_gap = ScaleDpi(2);
+  const int comp_bar_h = ScaleDpi(24);
+  const int comp_total_h =
+      comp_gap_top + comp_label_h + comp_bar_gap + comp_bar_h;
+
+  const int min_graph_h = ScaleDpi(80);
+  const int kpi_needed_h = ComputeKpiGridHeight(
+      6, 2, small_font_height_, kpi_font_height_, dpi_);
+  const int attr_needed_h =
+      ComputeAttributeListHeight(1, small_font_height_, dpi_);
+  const int ideal_stats_h = std::max(kpi_needed_h, attr_needed_h);
+  const int max_stats_h = std::max(
+      ScaleDpi(84), avail_h - min_graph_h - stats_top_gap - comp_total_h);
+  const int stats_h = std::min(ideal_stats_h, max_stats_h);
 
   const int graph_bottom = std::max(
-      body_top,
-      static_cast<int>(content_rc.bottom) - stats_h - kStatsTopGap - comp_total_h);
+      body_top, static_cast<int>(content_rc.bottom) - stats_h - stats_top_gap -
+                    comp_total_h);
 
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
-  if (graph_rc.bottom - graph_rc.top > 12 &&
-      graph_rc.right - graph_rc.left > 12) {
+  if (graph_rc.bottom - graph_rc.top > ScaleDpi(12) &&
+      graph_rc.right - graph_rc.left > ScaleDpi(12)) {
     const auto graph = PerformanceDataService::BuildCpuGraphSeries(
         snapshot_->memory_usage_history, snapshot_->cpu_sample_times);
     PerformanceGraphRenderer::DrawTimeSeriesGraph(
@@ -1210,11 +1388,11 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
         mem_style);
   }
 
-  const int comp_label_top = graph_bottom + kCompGapTop;
-  if (comp_label_top + kCompLabelH + kCompBarH <=
+  const int comp_label_top = graph_bottom + comp_gap_top;
+  if (comp_label_top + comp_label_h + comp_bar_gap + comp_bar_h <=
       content_rc.bottom - stats_h) {
     RECT comp_label_rc{content_rc.left, comp_label_top, content_rc.right,
-                       comp_label_top + kCompLabelH};
+                       comp_label_top + comp_label_h};
     {
       ScopedSelectObject sel(hdc, small_font_);
       SetTextColor(hdc, palette.text_secondary);
@@ -1223,9 +1401,9 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
                     DT_NOPREFIX);
     }
 
-    const RECT comp_bar_rc{content_rc.left, comp_label_rc.bottom + 2,
+    const RECT comp_bar_rc{content_rc.left, comp_label_rc.bottom + comp_bar_gap,
                            content_rc.right,
-                           comp_label_rc.bottom + 2 + kCompBarH};
+                           comp_label_rc.bottom + comp_bar_gap + comp_bar_h};
     PerformanceGraphRenderer::DrawMemoryCompositionBar(
         hdc, comp_bar_rc, mem.in_use_bytes, mem.cached_bytes,
         mem.total_physical_bytes, mem_style, palette.control_background);
@@ -1235,10 +1413,12 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
       static_cast<int>(content_rc.bottom) - stats_h;
   if (stats_top >= content_rc.bottom) return;
 
-  constexpr int kStatsGapX = 24;
-  const int kpi_w =
-      (content_w >= 360) ? std::max(120, (content_w - kStatsGapX) * 60 / 100)
-                         : content_w;
+  const int stats_gap_x = ScaleDpi(24);
+  const int narrow_threshold = ScaleDpi(360);
+  const int kpi_w = (content_w >= narrow_threshold)
+                        ? std::max(ScaleDpi(120),
+                                   (content_w - stats_gap_x) * 60 / 100)
+                        : content_w;
   const RECT kpi_rc{content_rc.left, stats_top, content_rc.left + kpi_w,
                     content_rc.bottom};
 
@@ -1257,18 +1437,20 @@ void PerformanceView::PaintMemoryDetail(HDC hdc, const RECT& content_rc) {
       {strings_.non_paged_pool,
        PerformanceFormatter::FormatMemoryGB(mem.non_paged_pool_bytes)},
   };
-  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, palette.text_secondary,
+  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, small_font_height_,
+              kpi_font_height_, dpi_, palette.text_secondary,
               palette.text_primary, kpis);
 
-  if (content_w >= 360 && kpi_rc.right + kStatsGapX < content_rc.right) {
-    const RECT attr_rc{kpi_rc.right + kStatsGapX, stats_top, content_rc.right,
+  if (content_w >= narrow_threshold &&
+      kpi_rc.right + stats_gap_x < content_rc.right) {
+    const RECT attr_rc{kpi_rc.right + stats_gap_x, stats_top, content_rc.right,
                        content_rc.bottom};
     const std::vector<AttrItem> attrs{
         {strings_.total_physical,
          PerformanceFormatter::FormatMemoryGB(mem.total_physical_bytes)},
     };
-    DrawAttributeList(hdc, attr_rc, small_font_, palette.text_secondary,
-                      palette.text_primary, attrs);
+    DrawAttributeList(hdc, attr_rc, small_font_, small_font_height_, dpi_,
+                      palette.text_secondary, palette.text_primary, attrs);
   }
 }
 
@@ -1304,17 +1486,24 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
 
   const int content_w = static_cast<int>(content_rc.right - content_rc.left);
   const int avail_h = static_cast<int>(content_rc.bottom - body_top);
-  if (avail_h <= 20) return;
+  if (avail_h <= ScaleDpi(20)) return;
 
-  const int stats_h =
-      (avail_h >= 240) ? 116 : std::max(72, avail_h * 40 / 100);
-  constexpr int kStatsTopGap = 14;
-  const int graph_bottom =
-      std::max(body_top, static_cast<int>(content_rc.bottom) - stats_h - kStatsTopGap);
+  const int stats_top_gap = ScaleDpi(14);
+  const int min_graph_h = ScaleDpi(80);
+  const int kpi_needed_h = ComputeKpiGridHeight(
+      2, 2, small_font_height_, kpi_font_height_, dpi_);
+  const int attr_needed_h =
+      ComputeAttributeListHeight(5, small_font_height_, dpi_);
+  const int ideal_stats_h = std::max(kpi_needed_h, attr_needed_h);
+  const int max_stats_h =
+      std::max(ScaleDpi(72), avail_h - min_graph_h - stats_top_gap);
+  const int stats_h = std::min(ideal_stats_h, max_stats_h);
+  const int graph_bottom = std::max(
+      body_top, static_cast<int>(content_rc.bottom) - stats_h - stats_top_gap);
 
   const RECT graph_rc{content_rc.left, body_top, content_rc.right, graph_bottom};
-  if (graph_rc.bottom - graph_rc.top > 12 &&
-      graph_rc.right - graph_rc.left > 12) {
+  if (graph_rc.bottom - graph_rc.top > ScaleDpi(12) &&
+      graph_rc.right - graph_rc.left > ScaleDpi(12)) {
     std::array<double, 61> recv_graph;
     std::array<double, 61> send_graph;
     recv_graph.fill(std::numeric_limits<double>::quiet_NaN());
@@ -1335,15 +1524,18 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
         scale_bps, net_style, send_graph.data());
   }
 
-  const int stats_top = graph_bottom + kStatsTopGap;
+  const int stats_top = graph_bottom + stats_top_gap;
   if (stats_top >= content_rc.bottom) return;
 
-  constexpr int kStatsGapX = 24;
-  const int kpi_w =
-      (content_w >= 360) ? std::max(120, (content_w - kStatsGapX) * 44 / 100)
-                         : content_w;
-  const RECT kpi_rc{content_rc.left, stats_top, content_rc.left + kpi_w,
-                    std::min<LONG>(content_rc.bottom, stats_top + 64)};
+  const int stats_gap_x = ScaleDpi(24);
+  const int narrow_threshold = ScaleDpi(360);
+  const int kpi_w = (content_w >= narrow_threshold)
+                        ? std::max(ScaleDpi(120),
+                                   (content_w - stats_gap_x) * 44 / 100)
+                        : content_w;
+  const RECT kpi_rc{
+      content_rc.left, stats_top, content_rc.left + kpi_w,
+      std::min<LONG>(content_rc.bottom, stats_top + kpi_needed_h)};
 
   const std::vector<KpiItem> kpis{
       {strings_.send, snapshot_->network_sample_available
@@ -1355,11 +1547,13 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
                              : strings_.not_applicable,
        true, net_style.primary_line, false},
   };
-  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, palette.text_secondary,
+  DrawKpiGrid(hdc, kpi_rc, 2, small_font_, kpi_font_, small_font_height_,
+              kpi_font_height_, dpi_, palette.text_secondary,
               palette.text_primary, kpis);
 
-  if (content_w >= 360 && kpi_rc.right + kStatsGapX < content_rc.right) {
-    const RECT attr_rc{kpi_rc.right + kStatsGapX, stats_top, content_rc.right,
+  if (content_w >= narrow_threshold &&
+      kpi_rc.right + stats_gap_x < content_rc.right) {
+    const RECT attr_rc{kpi_rc.right + stats_gap_x, stats_top, content_rc.right,
                        content_rc.bottom};
     const std::wstring adapter_name =
         adapter->description.empty() ? title : adapter->description;
@@ -1382,8 +1576,8 @@ void PerformanceView::PaintNetworkDetail(HDC hdc, const RECT& content_rc) {
          PerformanceFormatter::FormatLinkSpeed(adapter->link_speed_bps,
                                                strings_.not_applicable)},
     };
-    DrawAttributeList(hdc, attr_rc, small_font_, palette.text_secondary,
-                      palette.text_primary, attrs);
+    DrawAttributeList(hdc, attr_rc, small_font_, small_font_height_, dpi_,
+                      palette.text_secondary, palette.text_primary, attrs);
   }
 }
 

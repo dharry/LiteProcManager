@@ -28,9 +28,11 @@ class ToastWindow {
 
   void Paint(HDC hdc);
   void Close();
+  int Scale(int px_at_96) const;
 
   HWND hwnd_{nullptr};
   HWND main_hwnd_{nullptr};
+  UINT dpi_{96};
   EventLevel level_{EventLevel::kWarning};
   std::wstring title_;
   std::wstring message_;

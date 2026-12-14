@@ -29,11 +29,30 @@ IconHelper::~IconHelper() {
 void IconHelper::Initialize(int icon_size) {
   if (image_list_) return;
 
-  image_list_ = ImageList_Create(icon_size, icon_size, ILC_COLOR32 | ILC_MASK, 100, 100);
-  default_icon_ = CreateDefaultProcessIcon(icon_size);
+  icon_size_ = icon_size > 0 ? icon_size : 16;
+  image_list_ = ImageList_Create(icon_size_, icon_size_, ILC_COLOR32 | ILC_MASK, 100, 100);
+  default_icon_ = CreateDefaultProcessIcon(icon_size_);
   if (default_icon_) {
     default_icon_index_ = ImageList_AddIcon(image_list_, default_icon_);
   }
+}
+
+void IconHelper::Reinitialize(int icon_size) {
+  const int target_size = icon_size > 0 ? icon_size : 16;
+  if (image_list_ && icon_size_ == target_size) return;
+
+  if (image_list_) {
+    ImageList_Destroy(image_list_);
+    image_list_ = nullptr;
+  }
+  if (default_icon_) {
+    DestroyIcon(default_icon_);
+    default_icon_ = nullptr;
+  }
+  default_icon_index_ = 0;
+  lru_paths_.clear();
+  icon_cache_.clear();
+  Initialize(target_size);
 }
 
 HICON IconHelper::CreateDefaultProcessIcon(int size) {

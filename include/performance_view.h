@@ -46,6 +46,13 @@ class PerformanceView {
   void EnsureFonts();
   void DeleteFonts();
   void InvalidateView();
+  UINT QueryCurrentDpi() const;
+  int ScaleDpi(int px_at_96) const;
+  int SidebarWidth() const;
+  int SidebarPadding() const;
+  int CardHeight() const;
+  int CardGap() const;
+  int WheelScrollStep() const;
 
   int GetCardCount() const;
   int GetSelectedCardIndex() const;
@@ -92,11 +99,16 @@ class PerformanceView {
   int sidebar_scroll_y_{0};
 
   std::wstring ui_font_name_{L"Yu Gothic UI"};
+  UINT dpi_{96};
   int base_font_height_{0};
   HFONT title_font_{nullptr};
   HFONT kpi_font_{nullptr};
   HFONT normal_font_{nullptr};
   HFONT small_font_{nullptr};
+  int title_font_height_{24};
+  int kpi_font_height_{20};
+  int normal_font_height_{16};
+  int small_font_height_{14};
 };
 
 }  // namespace lite_proc_manager
